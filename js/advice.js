@@ -25,8 +25,8 @@ export function prosCons(k, ctx) {
   if (k.type === 'lr') pro.push('Un solo delay per tutti i sub.');
   if (k.type === 'center') { pro.push('Una sola sorgente compatta: nessun corridoio di cancellazione.', 'Accoppiamento pieno tra i cabinet.'); con.push('Occupa il centro, dove di solito stanno i front fill.', 'Il palco riceve quanto il pubblico.'); }
   if (k.type === 'line') { pro.push('Nessun delay tra i sub, montaggio immediato.'); con.push('Più la linea è lunga e più stringe verso il centro al salire della frequenza.'); }
-  if (k.type === 'arcPhys') { pro.push('Allarga la copertura senza usare delay: basta un canale di processore.'); con.push(`Servono ${num(k.need, 2)} m di profondità e una posa precisa con angoli e arretramenti.`); }
-  if (usesArc(k.type) && k.type !== 'arcPhys') { pro.push('Allarga la copertura con i sub in linea retta, e l\'angolo si corregge dal processore.'); con.push(`Impegna ${k.procUsed} canali di processore.`); }
+  if (k.type === 'arcPhys') { pro.push('Allarga la copertura senza usare delay.'); con.push(`Servono ${num(k.need, 2)} m di profondità e una posa precisa con angoli e arretramenti.`); }
+  if (usesArc(k.type) && k.type !== 'arcPhys') { pro.push('Allarga la copertura con i sub in linea retta, e l\'angolo si corregge anche a montaggio finito.'); con.push(`Richiede ${new Set(k.groups.map(g => g.ms)).size} delay diversi.`); }
   if (K === 'grad') { const r = twoRows('grad', k.g, c); pro.push('In teoria dietro cancella a tutte le frequenze, se le due file hanno lo stesso livello.'); con.push(`Davanti la somma è massima a ${num(r.frontPeak, 0)} Hz e si annulla a ${num(r.frontNull, 0)} Hz.`, `Sotto ${num(r.band[0], 0)} Hz le due file rendono meno di una sola.`); }
   if (K === 'rev') { const r = twoRows('rev', k.g, c, ctx.off); pro.push('Meno profondità del gradiente con la stessa distanza tra le griglie.'); con.push(`Davanti la somma è massima a ${num(r.frontPeak, 0)} Hz e si annulla a ${num(r.frontNull, 0)} Hz.`, 'Il ritardo dipende dal centro acustico del cabinet, che la scheda tecnica non riporta: va trovato con la misura.'); }
   if (k.type === 'rev21') { pro.push('Occupa la profondità di un solo cabinet.', 'Due sub su tre spingono verso il pubblico.'); con.push('Con sub uguali e omnidirezionali dietro resta un sub su tre non cancellato: in teoria il calo si ferma a circa 10 dB rispetto ai tre sommati.', 'Il livello del sub girato va pareggiato con la misura.'); }
@@ -43,10 +43,8 @@ export function warnings(k, ctx) {
     else if (kind(k.type) === 'grad' && k.g < p.g - .04) w.push(`Distanza tra le file scesa da ${num(p.g, 2)} a ${num(k.g, 2)} m: ${k.g + m.d >= p.depth - .06 ? 'di più non entra nella profondità disponibile' : `oltre, a ${p.fc} Hz la somma davanti cala di più di 3 dB dal massimo`}.`);
   }
   if (kind(k.type) === 'rev' || kind(k.type) === 'grad') { const r = twoRows(kind(k.type), k.g, c, ctx.off), l = r.front(p.fc); if (l < 3 - .05) w.push(`A ${p.fc} Hz le due file davanti danno ${sign(l)} dB rispetto a una sola, contro +6 dB a ${num(r.frontPeak, 0)} Hz.`); }
-  if (k.stepped) w.push(`I canali di processore non bastano per un delay a ogni sub: l'arco è approssimato a gradini e la simulazione ne tiene conto.`);
   if (m.xo && p.fc > m.xo) w.push(`Taglio a ${p.fc} Hz oltre il limite di ${m.xo} Hz indicato per ${m.name}.`);
   if (m.cardioid) w.push(`${m.name} è già cardioide. L'app lo simula come omnidirezionale: il livello dietro sarà più basso di quello disegnato.`);
-  if (p.place === 'davanti' && p.first - k.y0 < 1) w.push(`Tra la griglia davanti e la prima fila restano ${num(p.first - k.y0, 2)} m.`);
   if (p.place === 'davanti' && k.boxes.some(b => b.rev && b.y < .3)) w.push('La griglia dei sub girati guarda il palco da vicino: lascia aria davanti e togli i teli, altrimenti la cancellazione peggiora.');
   if (p.place === 'sotto') w.push(`Verifica la luce sotto il palco: il cabinet è alto ${num(m.h, 2)} m.`);
   return w;
@@ -60,10 +58,17 @@ export const MEASURE = {
 };
 export const measureSteps = k => [...(/grad|rev/i.test(k.type) ? MEASURE.cardio : /ef/i.test(k.type) ? MEASURE.ef : MEASURE.plain), MEASURE.end];
 
+/** Dove si trova un gruppo, in parole. */
+export function where(k, g) {
+  const rows = k.rows > 1 ? (k.rows === 2 ? ['Fila davanti', 'Fila dietro'] : Array.from({ length: k.rows }, (_, i) => i === 0 ? 'Fila 1, verso il pubblico' : i === k.rows - 1 ? `Fila ${i + 1}, verso il palco` : `Fila ${i + 1}`))[g.row] : k.type === 'rev21' ? (g.row ? 'Sub girati' : 'Sub dritti') : '';
+  const same = k.groups.filter(x => x.row === g.row), i = same.indexOf(g); if (same.length < 2) return rows || 'Tutti i sub';
+  const pos = i === 0 ? (g.ids.length === 1 ? 'al centro' : 'coppia centrale') : i === same.length - 1 ? 'alle estremità' : same.length === 3 ? 'intermedi' : `${i + 1}ª coppia dal centro`; return rows ? `${rows}, ${pos}` : pos[0].toUpperCase() + pos.slice(1);
+}
+export const rating = (key, v) => key === 'uni' ? (v <= 1.6 ? 'Ottima' : v <= 2.6 ? 'Buona' : v <= 3.6 ? 'Discreta' : 'Scarsa') : key === 'push' ? (v >= .8 ? 'Ottima' : v >= .65 ? 'Buona' : v >= .5 ? 'Discreta' : 'Scarsa') : (v >= 12 ? 'Ottimo' : v >= 7 ? 'Buono' : v >= 3 ? 'Discreto' : 'Scarso');
+
 export function textSheet(k, ctx) {
-  const { p, m } = ctx, L = [];
-  L.push(`${p.name || 'Progetto sub'}, ${TYPES[k.type]}`, `${p.n} × ${m.brand} ${m.name}, taglio ${p.fc} Hz`);
-  const g = []; if (!k.type.startsWith('lr') && k.cols > 1) g.push(`passo ${num(k.s, 2)} m tra i centri`); if (k.rows > 1 || k.type === 'rev21') g.push(`${num(k.g, 2)} m tra le griglie`); if (k.sag) g.push(`arretramento ${num(k.sag, 2)} m agli estremi`); if (g.length) L.push(g.join(', '));
-  L.push(''); k.boxes.forEach(b => L.push(`Sub ${b.id}${b.rev ? ' (girato)' : ''}: finale ${b.amp.join('+')}, proc. ${b.proc}, ${num(b.ms, 2)} ms, polarità ${b.pol < 0 ? 'INVERSA' : 'normale'}, ${num(b.gain, 1)} dB`));
-  L.push('', 'Numerazione da sinistra vista dalla regia, prima la fila davanti.', 'Delay teorici, da verificare con la misura.'); return L.join('\n');
+  const { p, m } = ctx, L = [`${p.name || 'Progetto sub'}, ${TYPES[k.type]}`, `${p.n} × ${m.brand} ${m.name}, taglio ${p.fc} Hz`], g = [];
+  if (!k.type.startsWith('lr') && k.cols > 1) g.push(`passo ${num(k.s, 2)} m tra i centri`); if (k.rows > 1 || k.type === 'rev21') g.push(`${num(k.g, 2)} m tra le griglie`); if (k.sag) g.push(`arretramento ${num(k.sag, 2)} m agli estremi`); if (g.length) L.push(g.join(', ')); L.push('');
+  k.groups.forEach(q => L.push(`${q.name}, sub ${q.ids.join(', ')} (${where(k, q).toLowerCase()}${q.rev ? ', girati verso il palco' : ''}): ${num(q.ms, 2)} ms, polarità ${q.pol < 0 ? 'INVERSA' : 'normale'}`));
+  L.push('', 'Numerazione da sinistra vista dalla regia, prima la fila davanti.', 'Delay teorici a 20 °C, da verificare con la misura.'); return L.join('\n');
 }

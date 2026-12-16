@@ -1,38 +1,49 @@
 <!doctype html>
-<html lang="it" data-mode="sole">
+<html lang="it" data-style="linea" data-mode="chiaro">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Quartonda, configurazioni e calcoli per subwoofer</title>
-<meta name="claude:search" content="Quartonda è uno strumento per subwoofer da eventi live. Si inseriscono modello e quantità dei sub, canali, palco e pubblico, e l'app propone le configurazioni (L/R, arco, cardioide, end-fire) con pianta quotata, delay, polarità e mappe di direttività. Ha anche calcoli rapidi su archi, distanze tra le file e lunghezza d'onda. Blu scuro e giallo, pensata per il telefono. Subwoofer array calculator.">
-<meta name="description" content="Configurazioni, delay e direttività dei subwoofer per eventi live.">
-<meta name="theme-color" content="#0E1B4D">
+<title>Quartonda</title>
+<meta name="claude:search" content="Quartonda mostra come disporre i subwoofer di un evento live. Si scelgono sub, palco, pubblico e taglio, e l'app disegna la configurazione consigliata (L/R, arco, cardioide, end-fire) con misure, delay, polarità e copertura, più le alternative. Ha calcoli rapidi su archi, distanze tra le file e lunghezza d'onda. Si può cambiare tra quattro estetiche. Subwoofer array calculator.">
+<meta name="description" content="Come disporre i subwoofer di un evento live: configurazioni, misure, delay e copertura.">
+<meta name="theme-color" content="#FFFFFF">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="preload" href="fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/b612-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
-<script>try{var t=localStorage.getItem('quartonda.theme');document.documentElement.dataset.mode=t||(matchMedia('(prefers-color-scheme: dark)').matches?'buio':'sole')}catch(e){}</script>
 </head>
-<body data-view="progetto">
+<body data-view="disposizione">
 <header class="top">
-  <a class="mark" href="#progetto">Quartonda</a>
-  <button class="proj" id="openProjects" type="button"><span id="projName">Senza nome</span><svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5"/></svg></button>
-  <button class="ic" id="theme" type="button" aria-label="Cambia tra modalità sole e buio"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path class="f" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/></svg></button>
-  <button class="ic" id="info" type="button" aria-label="Metodo, limiti e fonti"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.2v.6"/></svg></button>
+  <a class="mark" href="#disposizione">Quartonda</a>
+  <nav class="tabs" aria-label="Sezioni">
+    <a href="#disposizione" data-tab="disposizione"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.500h18"/><rect x="3.700" y="10" width="4.600" height="4" rx=".6"/><rect x="9.700" y="10" width="4.600" height="4" rx=".6"/><rect x="15.700" y="10" width="4.600" height="4" rx=".6"/><path d="M6 18.500c3.500 1.600 8.500 1.600 12 0"/></svg><span>Disposizione</span></a>
+    <a href="#calcoli" data-tab="calcoli"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c2.300-8 4.500-8 6.800 0s4.500 8 6.800 0c1-3.500 2.200-5.500 4.400-5.500"/></svg><span>Calcoli</span></a>
+  </nav>
+  <button class="ic" id="openProjects" type="button" aria-label="Progetti salvati"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 7.500a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></button>
+  <button class="ic" id="theme" type="button" aria-label="Cambia tra chiaro e scuro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="f" d="M12 4a8 8 0 0 1 0 16z"/></svg></button>
+  <button class="ic" id="info" type="button" aria-label="Metodo e fonti"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 7.800v.4"/></svg></button>
 </header>
+<div class="styles" role="group" aria-label="Estetica in prova" id="styles"></div>
 <main>
-  <section id="v-progetto" aria-label="Progetto"></section>
-  <section id="v-proposte" aria-label="Proposte"></section>
-  <section id="v-dettaglio" aria-label="Configurazione"></section>
-  <section id="v-calcoli" aria-label="Calcoli"></section>
+  <div id="v-disposizione">
+    <div class="col left">
+    <section class="ask" id="ask" aria-label="Dati"></section>
+    <section class="prio" id="prio" aria-label="Priorità"></section>
+    <section class="alts" aria-label="Altre proposte"><h2>Proposte</h2><div class="strip" id="alts"></div></section>
+    </div>
+    <div class="col right">
+    <section class="hero" aria-label="Configurazione">
+      <div class="htop"><div><p class="badge" id="badge"></p><h1 id="title"></h1></div><div class="arrows"><button type="button" id="prev" aria-label="Proposta precedente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5.500 8 12l6.500 6.500"/></svg></button><button type="button" id="next" aria-label="Proposta successiva"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 5.500 16 12l-6.500 6.500"/></svg></button></div></div>
+      <div class="visual" id="visual"><svg id="plan" role="img"></svg><canvas id="map" role="img" hidden></canvas></div>
+      <div class="vt" id="vt"></div>
+      <div id="cover" hidden></div>
+    </section>
+    <section class="more" id="more"></section>
+    </div>
+  </div>
+  <div id="v-calcoli"></div>
 </main>
-<nav class="tabs" aria-label="Sezioni">
-  <a href="#progetto" data-tab="progetto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Progetto</a>
-  <a href="#proposte" data-tab="proposte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18"/><rect x="3.5" y="10" width="4.6" height="4"/><rect x="9.7" y="10" width="4.6" height="4"/><rect x="15.9" y="10" width="4.6" height="4"/><path d="M5 19c4-2.6 10-2.6 14 0"/></svg>Proposte</a>
-  <a href="#calcoli" data-tab="calcoli"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12c2.4-9 4.7-9 7.1 0s4.7 9 7.1 0c1.3-4.600 2.900-6.500 4.800-6"/><path d="M2.500 20h19"/></svg>Calcoli</a>
-</nav>
+<div class="bar"><button class="go" id="share" type="button">Condividi</button></div>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="js/app.js"></script>

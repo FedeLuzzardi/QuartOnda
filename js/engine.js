@@ -106,12 +106,11 @@ class No extends Error {}
 const no = m => { throw new No(m); };
 const it = (v, n = 2) => v.toFixed(n).replace('.', ',');
 
+/** Dati di lavoro. La velocità del suono è quella a 20 °C, salvo indicazione diversa. */
 export function context(p, model) {
-  const m = model.generic ? { ...model, w: p.gw, h: p.gh, d: p.gd, cps: p.gcps } : model;
-  const c = soundSpeed(p.temp), link = Math.max(1, Math.min(p.link || 1, m.maxLink));
-  const lines = Math.floor(p.ampCh / m.cps);
-  return { p, m, c, link, lines, maxSubs: lines * link, proc: p.dsp === 'finale' ? lines : p.procCh,
-    off: p.off || 0, pitch: m.w + SIDE_GAP };
+  const m = model.generic ? { ...model, w: p.gw, h: p.gh, d: p.gd } : model;
+  const first = p.first ?? (p.place === 'davanti' ? p.depth + 1 : 1.5);
+  return { p: { ...p, first }, m, c: soundSpeed(p.temp ?? 20), off: p.off || 0, pitch: m.w + SIDE_GAP };
 }
 
 /** Passo laterale di partenza: 1,50 m, ridotto se lo chiedono il taglio o la larghezza del palco. */
@@ -187,60 +186,24 @@ export function build(type, params, ctx) {
   const y0 = p.place === 'sotto' ? -LEG_GAP : p.place === 'lati' ? 0 : need;
   boxes.forEach(b => { b.y += y0; });
 
-  // gruppi di elaborazione: se i canali non bastano, l'arco si approssima a gradini
-  let stepped = false;
-  if (usesArc(type) && type !== 'arcPhys') {
-    const per = Math.floor(ctx.proc / rows);
-    const uniq = new Set(boxes.filter(b => b.row === 0).map(b => b.ms.toFixed(3))).size;
-    if (per < uniq) {
-      if (per < 2) no(`Servono almeno ${2 * rows} canali di processore, ne hai ${ctx.proc}.`);
-      stepDelays(boxes, rows, per); stepped = true;
-    }
-  }
   const m0 = Math.min(...boxes.map(b => b.ms));
   boxes.forEach(b => { b.ms = round(b.ms - m0); });
   boxes.sort((a, b) => a.row - b.row || a.x - b.x);
-  const patch = assign(boxes, ctx);
+  const groups = group(boxes);
   boxes.forEach(b => {
     const dir = b.rev ? -1 : 1;
     b.ax = b.x + off * Math.sin(b.ang * RAD) * dir; b.ay = b.y + off * Math.cos(b.ang * RAD) * dir;
   });
-  return { type, name: TYPES[type], params: { ...params, g: round(g, 3), s: round(s, 3) }, rows, cols, boxes, need, g, s, R, sag, ang, y0, stepped, ...patch };
+  return { type, name: TYPES[type], params: { ...params, g: round(g, 3), s: round(s, 3) }, rows, cols, boxes, need, g, s, R, sag, ang, y0, groups };
 }
 
-function stepDelays(boxes, rows, k) {
-  for (let r = 0; r < rows; r++) {
-    const row = boxes.filter(b => b.row === r), v = [...new Set(row.map(b => +b.ms.toFixed(3)))].sort((a, b) => a - b);
-    const w = v.map(x => row.filter(b => Math.abs(b.ms - x) < 5e-4).length);
-    // partizione ottima in k gradini consecutivi (programmazione dinamica sugli scarti quadratici)
-    const cost = (i, j) => { let n = 0, sm = 0, q = 0; for (let t = i; t < j; t++) { n += w[t]; sm += w[t] * v[t]; q += w[t] * v[t] ** 2; } return { e: q - sm * sm / n, m: sm / n }; };
-    const D = [[0]], B = [[0]]; const n = v.length;
-    for (let a = 0; a <= k; a++) { D[a] = D[a] || []; B[a] = []; for (let j = 0; j <= n; j++) {
-      if (a === 0) { D[a][j] = j ? Infinity : 0; continue; }
-      D[a][j] = Infinity; for (let i = 0; i < j; i++) { const e = D[a - 1][i] + cost(i, j).e; if (e < D[a][j]) { D[a][j] = e; B[a][j] = i; } } if (!j) D[a][j] = Infinity;
-    } }
-    let j = n; for (let a = k; a > 0; a--) { const i = B[a][j], mean = cost(i, j).m; for (let t = i; t < j; t++) row.forEach(b => { if (Math.abs(b.ms - v[t]) < 5e-4) b.to = mean; }); j = i; }
-    row.forEach(b => { b.ms = b.to; delete b.to; });
-  }
-}
-
-/** Assegna canale di processore, linea e canali di finale. */
-function assign(boxes, ctx) {
-  const groups = new Map();
-  boxes.forEach(b => { const k = `${b.row}|${b.pol}|${b.gain}|${b.ms.toFixed(2)}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); });
-  let line = 0, proc = 0;
-  for (const list of groups.values()) {
-    proc++;
-    list.forEach((b, i) => {
-      if (i % ctx.link === 0) line++;
-      b.proc = proc; b.line = line;
-      b.amp = Array.from({ length: ctx.m.cps }, (_, k) => (line - 1) * ctx.m.cps + k + 1);
-    });
-  }
-  boxes.forEach((b, i) => { b.id = i + 1; });
-  if (proc > ctx.proc) no(`Servono ${proc} canali di processore, ne hai ${ctx.proc}.`);
-  if (line * ctx.m.cps > ctx.p.ampCh) no(`Servono ${line * ctx.m.cps} canali di finale, ne hai ${ctx.p.ampCh}.`);
-  return { procUsed: proc, linesUsed: line, ampUsed: line * ctx.m.cps };
+/** Numera i sub (da sinistra, prima la fila davanti) e riunisce quelli con la stessa impostazione. */
+function group(boxes) {
+  const map = new Map();
+  boxes.forEach((b, i) => { b.id = i + 1; const k = `${b.row}|${b.pol}|${b.gain}|${b.ms.toFixed(2)}`; if (!map.has(k)) map.set(k, { row: b.row, ms: b.ms, pol: b.pol, gain: b.gain, rev: b.rev, ids: [], x: Math.abs(b.x) }); const g = map.get(k); g.ids.push(b.id); g.x = Math.min(g.x, Math.abs(b.x)); });
+  const list = [...map.values()].sort((a, b) => a.row - b.row || a.x - b.x);
+  list.forEach((g, i) => { g.i = i; g.name = String.fromCharCode(65 + i); g.ids.forEach(id => { boxes[id - 1].grp = i; }); });
+  return list;
 }
 
 /* ---------- valutazione ---------- */
@@ -305,10 +268,8 @@ export function optimise(type, ctx) {
 
 export function advise(p, model) {
   const ctx = context(p, model);
-  if (p.n > ctx.maxSubs) return { ctx, error: { need: Math.ceil(p.n / ctx.link) * ctx.m.cps, max: ctx.maxSubs }, ok: [], out: [] };
   const list = (p.place === 'lati' ? ['lr', 'lrGrad', 'lrRev', 'lrEf'] : Object.keys(TYPES)).map(t => optimise(t, ctx));
-  const ok = list.filter(x => x.boxes).sort((a, b) => b.score - a.score), out = list.filter(x => !x.boxes);
-  return { ctx, ok, out };
+  return { ctx, ok: list.filter(x => x.boxes).sort((a, b) => b.score - a.score), out: list.filter(x => !x.boxes) };
 }
 /** Ricalcola una configurazione con parametri scelti a mano. */
 export function rebuild(type, params, p, model) {
@@ -316,7 +277,6 @@ export function rebuild(type, params, p, model) {
   const metrics = evaluate(r.cfg, ctx), sc = score(metrics, ctx); return { ...r.cfg, metrics, u: sc.u, score: sc.total };
 }
 export const DEFAULTS = {
-  name: '', model: 'dbs182', gw: 1.1, gh: 0.6, gd: 0.7, gcps: 1, n: 6, link: 1, ampCh: 12, dsp: 'finale', procCh: 4,
-  place: 'davanti', stageW: 12, stageD: 8, depth: 2.5, audW: 20, audD: 25, first: 4, fc: 90, temp: 20, s: 1.5, g: 1.5, off: 0,
-  prio: ['uni', 'push', 'stage']
+  name: '', model: 'dbs182', gw: 1.1, gh: 0.6, gd: 0.7, n: 6, place: 'davanti', stageW: 12, stageD: 8, depth: 2.5,
+  audW: 20, audD: 25, fc: 90, s: 1.5, g: 1.5, prio: ['uni', 'push', 'stage']
 };

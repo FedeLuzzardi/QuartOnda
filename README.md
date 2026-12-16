@@ -1,6 +1,6 @@
 # Quartonda
 
-App web installabile per i subwoofer degli eventi live. Propone le configurazioni realizzabili con sub, canali e spazio a disposizione, in ordine di priorità, e raccoglie i calcoli rapidi da palco. Funziona senza rete.
+App web installabile per i subwoofer degli eventi live. Disegna subito la configurazione consigliata per sub, palco e spazio a disposizione, con le alternative in ordine di priorità, e raccoglie i calcoli rapidi da palco. Funziona senza rete.
 
 **https://fedeluzzardi.github.io/quartonda/**
 
@@ -10,6 +10,7 @@ App web installabile per i subwoofer degli eventi live. Propone le configurazion
 |---|---|
 | `js/engine.js` | Motore di calcolo, senza dipendenze dall'interfaccia |
 | `js/models.js` | Archivio dei sub, solo dati da scheda tecnica con fonte |
+| `js/styles.js` | Le quattro estetiche in prova, chiaro e scuro |
 | `js/advice.js` | Motivazioni, pro e contro, avvisi, procedura di misura |
 | `js/draw.js`, `js/sheet.js` | Pianta quotata, mappe di direttività, scheda A4 in immagine e PDF |
 | `js/app.js`, `js/worker.js` | Interfaccia e calcolo in secondo piano |
@@ -23,10 +24,10 @@ I sub sono sorgenti puntiformi omnidirezionali su un piano, in campo libero. Par
 
 `npm test` (servono Node 20+, Python con NumPy e gcc) lancia tre controlli.
 
-1. **Motore**: formule, regole di cablaggio, limiti di spazio e canali, cabinet che non si sovrappongono.
+1. **Motore**: formule, gruppi di impostazione, limiti di spazio, cabinet che non si sovrappongono.
 2. **Somma nel tempo** (`test/independent_sim.py`): ogni sub emette un impulso, gli impulsi si sommano nel punto d'ascolto e una FFT dà la risposta. Non usa il codice del motore.
 3. **Equazione delle onde 3D** (`test/fdtd.c`): gradiente ed end-fire risolti su griglia, senza formule di fase.
 
 ## Licenze
 
-Caratteri Anybody e B612, licenza SIL OFL (in `fonts/`). Il progetto non è affiliato ai marchi citati.
+Caratteri con licenza SIL OFL (in `fonts/`). Il progetto non è affiliato ai marchi citati.

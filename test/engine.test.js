@@ -17,17 +17,13 @@ test('spaziatura', () => { near(E.maxSpacing(100, 343), 1.715); near(E.maxSpacin
 test('arco fisico e raggio inverso', () => { const a = E.physicalArc(8, 1.5, 70); near(E.physicalArcAngle(8, 1.5, a.R), 70, 1e-9); near(a.pts[0].ang, -35, 1e-9); assert.equal(E.physicalArc(5, 1, 0).sag, 0); });
 test('arco elettronico: simmetrico, zero al centro, raggio inverso', () => { const x = E.centers(7, 1.4), a = E.electronicArc(x, 80, 343); near(a.ms[3], 0); near(a.ms[0], a.ms[6], 1e-9); near(E.electronicArcAngle(x, a.R), 80, 1e-9); });
 
-test('regole di cablaggio e canali', () => {
-  const r = go({ n: 8, ampCh: 8 }); assert.equal(r.error.max, 4); assert.equal(r.error.need, 16);
-  assert.equal(go({ n: 8, ampCh: 8, link: 2 }).error.max, 4, 'i doppi 18 Outline non si linkano');
-  const s = go({ n: 8, model: 'sb18', ampCh: 4, link: 2 }); assert.ok(s.ok.length);
-  for (const k of s.ok) { const by = {}; k.boxes.forEach(b => (by[b.line] = by[b.line] || []).push(b));
-    for (const l of Object.values(by)) { assert.ok(l.length <= 2); assert.equal(new Set(l.map(b => b.ms + '|' + b.pol)).size, 1, 'sub in link con elaborazione diversa'); } }
+test('gruppi: ogni sub sta in un gruppo con la sua stessa impostazione', () => {
+  for (const k of go({ n: 8, stageW: 16, depth: 4 }).ok) { assert.equal(k.groups.flatMap(g => g.ids).length, 8); k.boxes.forEach(b => { const g = k.groups[b.grp]; assert.ok(g.ids.includes(b.id) && g.ms === b.ms && g.pol === b.pol && g.rev === b.rev); }); }
 });
 test('ogni proposta rispetta spazio, palco, canali e cabinet che non si sovrappongono', () => {
   for (const model of MODELS.map(m => m.id)) for (const n of [1, 2, 3, 4, 6, 8, 12]) for (const place of ['davanti', 'sotto', 'lati']) for (const depth of [1, 2.2, 4]) {
-    const r = go({ model, n, place, depth, ampCh: 24, dsp: 'esterno', procCh: 4, stageW: 14 });
-    for (const k of r.ok) { const m = r.ctx.m; assert.ok(k.need <= depth + 1e-6); assert.ok(k.procUsed <= 4); assert.ok(k.ampUsed <= 24); assert.equal(k.boxes.length, n);
+    const r = go({ model, n, place, depth, stageW: 14 });
+    for (const k of r.ok) { const m = r.ctx.m; assert.ok(k.need <= depth + 1e-6); assert.equal(k.boxes.length, n);
       assert.equal(Math.min(...k.boxes.map(b => b.ms)), 0); assert.ok(k.boxes.every(b => Number.isFinite(b.ms) && b.ms < 40)); assert.ok(Number.isFinite(k.score));
       if (place !== 'lati') assert.ok(Math.max(...k.boxes.map(b => Math.abs(b.x))) + m.w / 2 <= 7 + 1e-6, k.name);
       const rect = b => { const a = b.ang * Math.PI / 180, s = b.rev ? 1 : -1; return [b.x + s * Math.sin(a) * m.d / 2, b.y + s * Math.cos(a) * m.d / 2, a]; };
@@ -43,6 +39,5 @@ test('cardioide: dietro cancella, davanti somma', () => {
 test('la priorità cambia l\'ordine e il cardioide vince sul palco', () => {
   const a = go({ prio: ['stage', 'uni', 'push'] }); assert.ok(/grad|rev/i.test(a.ok[0].type)); assert.ok(a.ok.every((x, i) => !i || a.ok[i - 1].score >= x.score));
 });
-test('pochi canali di processore: arco a gradini', () => { const r = go({ n: 8, model: 'sb18', ampCh: 8, dsp: 'esterno', procCh: 2 }); const k = r.ok.find(x => x.type === 'arcEl'); assert.ok(k.stepped); assert.equal(k.procUsed, 2); });
 test('modifica manuale', () => { const p = { ...E.DEFAULTS }, m = modelById('dbs182'); const k = E.rebuild('grad', { s: 1.5, g: 1.2 }, p, m); near(k.boxes[5].ms, 3.5, .01); assert.ok(E.rebuild('grad', { s: 1.5, g: .5 }, p, m).why); });
-test('archivio: ogni modello reale ha fonte e misure', () => MODELS.filter(m => !m.generic).forEach(m => { assert.ok(m.url && m.w && m.h && m.d && m.kg && m.linkSrc, m.id); }));
+test('archivio: ogni modello reale ha fonte e misure', () => MODELS.filter(m => !m.generic).forEach(m => { assert.ok(m.url && m.w && m.h && m.d && m.kg, m.id); }));
