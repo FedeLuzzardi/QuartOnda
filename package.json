@@ -1,0 +1,7 @@
+{
+  "name": "quartonda",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.js && python3 test/independent_sim.py && sh test/fdtd.sh" }
+}
