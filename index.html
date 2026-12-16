@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="it" data-theme="sole">
+<html lang="it" data-mode="sole">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Quartonda, configurazioni e calcoli per subwoofer</title>
+<meta name="claude:search" content="Quartonda è uno strumento per subwoofer da eventi live. Si inseriscono modello e quantità dei sub, canali, palco e pubblico, e l'app propone le configurazioni (L/R, arco, cardioide, end-fire) con pianta quotata, delay, polarità e mappe di direttività. Ha anche calcoli rapidi su archi, distanze tra le file e lunghezza d'onda. Blu scuro e giallo, pensata per il telefono. Subwoofer array calculator.">
 <meta name="description" content="Configurazioni, delay e direttività dei subwoofer per eventi live.">
 <meta name="theme-color" content="#0E1B4D">
 <link rel="manifest" href="manifest.webmanifest">
@@ -12,11 +13,11 @@
 <link rel="preload" href="fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/b612-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
-<script>try{var t=localStorage.getItem('quartonda.theme');document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'buio':'sole')}catch(e){}</script>
+<script>try{var t=localStorage.getItem('quartonda.theme');document.documentElement.dataset.mode=t||(matchMedia('(prefers-color-scheme: dark)').matches?'buio':'sole')}catch(e){}</script>
 </head>
 <body data-view="progetto">
 <header class="top">
-  <a class="mark" href="#/progetto">Quartonda</a>
+  <a class="mark" href="#progetto">Quartonda</a>
   <button class="proj" id="openProjects" type="button"><span id="projName">Senza nome</span><svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5"/></svg></button>
   <button class="ic" id="theme" type="button" aria-label="Cambia tra modalità sole e buio"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path class="f" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/></svg></button>
   <button class="ic" id="info" type="button" aria-label="Metodo, limiti e fonti"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.2v.6"/></svg></button>
@@ -28,9 +29,9 @@
   <section id="v-calcoli" aria-label="Calcoli"></section>
 </main>
 <nav class="tabs" aria-label="Sezioni">
-  <a href="#/progetto" data-tab="progetto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Progetto</a>
-  <a href="#/proposte" data-tab="proposte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18"/><rect x="3.5" y="10" width="4.6" height="4"/><rect x="9.7" y="10" width="4.6" height="4"/><rect x="15.9" y="10" width="4.6" height="4"/><path d="M5 19c4-2.6 10-2.6 14 0"/></svg>Proposte</a>
-  <a href="#/calcoli" data-tab="calcoli"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12c2.4-9 4.7-9 7.1 0s4.7 9 7.1 0c1.3-4.600 2.900-6.500 4.800-6"/><path d="M2.500 20h19"/></svg>Calcoli</a>
+  <a href="#progetto" data-tab="progetto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Progetto</a>
+  <a href="#proposte" data-tab="proposte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18"/><rect x="3.5" y="10" width="4.6" height="4"/><rect x="9.7" y="10" width="4.6" height="4"/><rect x="15.9" y="10" width="4.6" height="4"/><path d="M5 19c4-2.6 10-2.6 14 0"/></svg>Proposte</a>
+  <a href="#calcoli" data-tab="calcoli"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12c2.4-9 4.7-9 7.1 0s4.7 9 7.1 0c1.3-4.600 2.900-6.500 4.800-6"/><path d="M2.500 20h19"/></svg>Calcoli</a>
 </nav>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>

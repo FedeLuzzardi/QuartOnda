@@ -7,7 +7,11 @@ import { sheetCanvas, toBlob, toPdf } from './sheet.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('quartonda.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('quartonda.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
-const theme = () => THEMES[document.documentElement.dataset.theme] || THEMES.sole;
+const theme = () => THEMES[document.documentElement.dataset.mode] || THEMES.sole;
+
+// EMBED: versione di prova dentro claude.ai, senza service worker, condivisione di sistema e link.
+const EMBED = globalThis.QO_EMBED === true; let saver = null;
+if (EMBED && globalThis.claude?.use) claude.use('downloads').then(x => { saver = x; }).catch(() => {});
 
 /* ---------- campi: min, max, passo, decimali, unità ---------- */
 const F = {
@@ -65,7 +69,7 @@ function renderForm() {
   <fieldset><legend>Palco e pubblico</legend><div class="f wide"><span class="lb">Posizione dei sub</span>${seg('place', p.place, [['davanti', 'Davanti al palco'], ['sotto', 'Sotto il palco'], ['lati', 'Ai lati, sotto il PA']], 'Posizione dei sub')}</div>${['depth', 'stageW', 'stageD', 'first', 'audW', 'audD'].map(k => stepper(k, p[k])).join('')}</fieldset>
   <fieldset><legend>Banda e aria</legend>${stepper('fc', p.fc)}${stepper('temp', p.temp, null, `<span id="cs"></span>`)}<details class="more"${open ? ' open' : ''}><summary>Valori di partenza</summary>${['s', 'g', 'off'].map(k => stepper(k, p[k])).join('')}<p class="note">Passo e distanza partono da 1,50 m. Il calcolo li riduce se lo chiedono il taglio o lo spazio, e lo segnala.</p></details></fieldset>
   <fieldset><legend>Priorità</legend><p class="lead">Tocca una voce per portarla al primo posto.</p><ol class="prio">${p.prio.map((k, i) => `<li><button type="button" data-prio="${k}"><b>${i + 1}</b><span>${PRIO[k][0]}<small>${PRIO[k][1]}</small></span></button></li>`).join('')}</ol></fieldset>
-  <div class="stick"><a class="go" href="#/proposte">Vedi le proposte</a></div>`;
+  <div class="stick"><a class="go" href="#proposte">Vedi le proposte</a></div>`;
   const root = $('#v-progetto'); bindSteppers(root, F, k => k === 'link' ? Math.min(p.link, m.maxLink) : p[k], (k, v) => { p[k] = v; changed(); });
   $('#pname').oninput = e => { p.name = e.target.value.slice(0, 60); save(); head(); }; $('#model').onchange = e => { p.model = e.target.value; p.link = 1; cur.sel = null; changed(); renderForm(); $('#model').focus(); };
   $$('[data-seg] button', root).forEach(b => b.onclick = () => { const k = b.parentNode.dataset.seg; p[k] = b.dataset.v; changed(); renderForm(); $(`[data-seg=${k}] [data-v=${b.dataset.v}]`).focus({ preventScroll: true }); });
@@ -78,7 +82,7 @@ function capacity() {
 function head() { $('#projName').textContent = cur.p.name || 'Senza nome'; }
 
 /* ---------- calcolo in un worker, con ripiego ---------- */
-let worker = null, job = 0, deb; try { worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => { if (e.data.id === job && e.data.r) got(e.data.r); else if (e.data.err) { worker = null; compute(); } }; worker.onerror = () => { worker = null; compute(); }; } catch { worker = null; }
+let worker = null, job = 0, deb; try { worker = EMBED ? new Worker(URL.createObjectURL(new Blob([globalThis.QO_WORKER], { type: 'text/javascript' }))) : new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => { if (e.data.id === job && e.data.r) got(e.data.r); else if (e.data.err) { worker = null; compute(); } }; worker.onerror = () => { worker = null; compute(); }; } catch { worker = null; }
 function changed() { if (cur.sel) cur.sel.params = null; save(); capacity(); head(); $('#v-proposte').classList.add('busy'); clearTimeout(deb); deb = setTimeout(compute, 180); }
 function compute() { job++; if (worker) worker.postMessage({ id: job, p: cur.p }); else got(E.advise(cur.p, modelById(cur.p.model))); }
 function got(r) { res = r; ctx = r.ctx; $('#v-proposte').classList.remove('busy'); renderList(); select(); }
@@ -90,7 +94,7 @@ function renderList() {
   if (res.error) { el.innerHTML = `<h1>Proposte</h1><p class="state bad">Per ${p.n} sub servono ${res.error.need} canali di finale, ne hai ${p.ampCh}.${res.error.max ? ` Con questi ne piloti ${res.error.max}.` : ''}</p><p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">${res.error.max ? `<button class="btn" id="fixN">Usa ${res.error.max} sub</button>` : ''}<button class="btn" id="fixC">Porta i canali a ${res.error.need}</button></p>`;
     if ($('#fixN')) $('#fixN').onclick = () => { p.n = res.error.max; changed(); renderForm(); }; $('#fixC').onclick = () => { p.ampCh = Math.min(64, res.error.need); changed(); renderForm(); }; return; }
   el.innerHTML = `<h1>Proposte</h1><p class="lead">${p.n} × ${esc(ctx.m.name)}, taglio a ${p.fc} Hz. In ordine di ${p.prio.map(k => PRIO[k][0].toLowerCase()).join(', ')}.</p>
-  ${res.ok.length ? `<ol class="list">${res.ok.map((k, i) => `<li><a href="#/config/${k.type}" data-t="${k.type}"><span class="hd"><span class="rank">${i + 1}</span><h2>${k.name}</h2></span>${i < 3 ? `<canvas class="thumb" data-i="${i}" aria-hidden="true"></canvas>` : ''}${metrics(k)}${i < 3 ? `<p>${esc(why(k, res.ok, ctx))}</p>` : ''}</a></li>`).join('')}</ol><p class="key">Valori teorici medi da ${num(E.bandFreqs(p, ctx.m)[0], 0)} a ${p.fc} Hz, in campo libero. Platea e palco sono riferiti a un solo sub al centro, il palco a pari livello in platea.</p>` : '<p class="state bad">Con questi dati nessuna configurazione è realizzabile. Qui sotto trovi il motivo per ognuna.</p>'}
+  ${res.ok.length ? `<ol class="list">${res.ok.map((k, i) => `<li><a href="#config-${k.type}" data-t="${k.type}"><span class="hd"><span class="rank">${i + 1}</span><h2>${k.name}</h2></span>${i < 3 ? `<canvas class="thumb" data-i="${i}" aria-hidden="true"></canvas>` : ''}${metrics(k)}${i < 3 ? `<p>${esc(why(k, res.ok, ctx))}</p>` : ''}</a></li>`).join('')}</ol><p class="key">Valori teorici medi da ${num(E.bandFreqs(p, ctx.m)[0], 0)} a ${p.fc} Hz, in campo libero. Platea e palco sono riferiti a un solo sub al centro, il palco a pari livello in platea.</p>` : '<p class="state bad">Con questi dati nessuna configurazione è realizzabile. Qui sotto trovi il motivo per ognuna.</p>'}
   ${res.out.length ? `<details class="more" ${res.ok.length ? '' : 'open'}><summary>Non realizzabili (${res.out.length})</summary><ul class="out">${res.out.map(k => `<li>${k.name}<span>${esc(k.why)}</span></li>`).join('')}</ul></details>` : ''}`; thumbs();
 }
 function setup(c, W, H) { const d = Math.min(devicePixelRatio || 1, 2.5); c.width = Math.round(W * d); c.height = Math.round(H * d); c.style.width = W + 'px'; c.style.height = H + 'px'; const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return g; }
@@ -103,7 +107,7 @@ function thumbs() {
 
 /* ---------- dettaglio ---------- */
 function select() {
-  if (!res || res.error || !res.ok.length) { shown = null; $('#v-dettaglio').innerHTML = `<a class="back" href="#/proposte">Torna alle proposte</a><h1>Nessuna configurazione</h1><p class="lead">Completa il progetto per vedere disegno, delay e direttività.</p>`; return; }
+  if (!res || res.error || !res.ok.length) { shown = null; $('#v-dettaglio').innerHTML = `<a class="back" href="#proposte">Torna alle proposte</a><h1>Nessuna configurazione</h1><p class="lead">Completa il progetto per vedere disegno, delay e direttività.</p>`; return; }
   const t = cur.sel?.type, base = res.ok.find(k => k.type === t) || res.ok[0]; shown = base;
   if (cur.sel?.params && base.type === t) { const r = E.rebuild(t, cur.sel.params, cur.p, modelById(cur.p.model)); if (r.boxes) shown = r; }
   $$('.list a').forEach(a => a.toggleAttribute('aria-current', a.dataset.t === shown.type)); renderDetail();
@@ -114,7 +118,7 @@ const posTable = k => `<div class="tw"><table><thead><tr><th>Sub</th><th class="
 function renderDetail() {
   const k = shown, pc = prosCons(k, ctx), w = warnings(k, ctx), ctl = [];
   if (E.usesSpacing(k.type) && k.cols > 1) ctl.push(['s', 'Passo tra i sub']); if (E.usesGap(k.type)) ctl.push(['g', 'Distanza tra le griglie']); if (E.usesArc(k.type)) ctl.push(['ang', 'Angolo dell\'arco']);
-  $('#v-dettaglio').innerHTML = `<a class="back" href="#/proposte">Torna alle proposte</a><h1>${k.name}</h1><p class="why">${esc(why(k, res.ok, ctx))}</p>${metrics(k)}${w.length ? `<ul class="warn">${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+  $('#v-dettaglio').innerHTML = `<a class="back" href="#proposte">Torna alle proposte</a><h1>${k.name}</h1><p class="why">${esc(why(k, res.ok, ctx))}</p>${metrics(k)}${w.length ? `<ul class="warn">${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
   <div class="sub"><h2>Pianta quotata</h2><div class="plate"><canvas id="plan" role="img" aria-label="Pianta dall'alto con ${k.boxes.length} sub. Le quote sono nella tabella Quote di posa."></canvas></div><p class="key">Il colore indica il canale di processore, il bordo spesso la griglia, il segno − la polarità inversa.</p></div>
   ${ctl.length ? `<div class="sub"><h2>Regolazione</h2>${ctl.map(([c, l]) => `<div class="f"><label for="d-${c}">${l}</label>${stepBox('d-' + c, c, c === 'ang' ? k.ang : k[c], DF[c][4], DF[c][5], l)}</div>`).join('')}<p class="state bad" id="dmsg" hidden></p>${cur.sel?.params ? '<p style="margin-top:12px"><button class="btn" id="reset" type="button">Torna al valore proposto</button></p>' : ''}${k.R && Number.isFinite(k.R) ? `<p class="note">Raggio ${num(k.R, 2)} m${k.sag ? `, arretramento agli estremi ${num(k.sag, 2)} m` : ', misurato dalla sorgente virtuale dietro la linea'}.</p>` : ''}</div>` : ''}
   <div class="sub"><h2>Canali</h2>${rowsTable(k)}<p class="key"><span class="ver">Tratteggio</span>: calcolo teorico, da verificare con la misura. ${k.boxes.some(b => b.rev) ? 'G indica un sub girato verso il palco. ' : ''}In uso ${k.ampUsed} canali di finale su ${cur.p.ampCh}, ${k.procUsed} di elaborazione.</p></div>
@@ -146,17 +150,21 @@ function paintMap() {
 /* ---------- condivisione ---------- */
 const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
-function projectLink() { const d = {}; for (const k in cur.p) if (JSON.stringify(cur.p[k]) !== JSON.stringify(E.DEFAULTS[k])) d[k] = cur.p[k]; return `${location.origin}${location.pathname}#/apri/${b64(JSON.stringify({ p: d, s: { type: shown.type, params: cur.sel?.params || null } }))}`; }
+function projectLink() { const d = {}; for (const k in cur.p) if (JSON.stringify(cur.p[k]) !== JSON.stringify(E.DEFAULTS[k])) d[k] = cur.p[k]; return `${location.origin}${location.pathname}#apri-${b64(JSON.stringify({ p: d, s: { type: shown.type, params: cur.sel?.params || null } }))}`; }
 async function copy(t, ok) { try { await navigator.clipboard.writeText(t); toast(ok); } catch { dialog('Copia manuale', `<textarea class="txt" style="height:220px;padding:10px;font-weight:400" readonly>${esc(t)}</textarea>`); const a = $('#dlg textarea'); a.focus(); a.select(); } }
 const fname = () => `Scheda sub ${(cur.p.name || 'progetto').normalize('NFD').replace(/[^\w -]/g, '').trim() || 'progetto'} ${E.TYPES[shown.type].replace(/[^\w -]/g, ' ')}`;
 async function give(blob, name) {
+  if (EMBED) {
+    if (saver) { try { await saver.save({ filename: name, data: blob }); toast('Scheda salvata'); } catch { toast('Salvataggio annullato o non consentito qui.'); } return; }
+    if (blob.type.startsWith('image/')) { const u = URL.createObjectURL(blob); dialog('Scheda di montaggio', `<img src="${u}" alt="Scheda di montaggio" style="width:100%;display:block"><p class="note">Tieni premuta l'immagine per salvarla.</p>`); } else toast('Qui il PDF non si può salvare. Usa Immagine.'); return;
+  }
   const f = new File([blob], name, { type: blob.type }); if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Scheda salvata nei download');
 }
 function dialog(title, body) { const d = $('#dlg'); d.innerHTML = `<div class="dh"><h2>${title}</h2><button class="btn" style="border-color:transparent" type="button" data-close>Chiudi</button></div><div class="db">${body}</div>`; $('[data-close]', d).onclick = () => d.close(); if (!d.open) d.showModal(); return d; }
 $('#dlg').onclick = e => { if (e.target.id === 'dlg') e.target.close(); };
 async function shareDialog() {
-  const d = dialog('Condividi la scheda', `<div class="opts"><button class="go" data-a="pdf">PDF per chi monta</button><button class="btn" data-a="png">Immagine</button><button class="btn" data-a="txt">Testo per WhatsApp</button><button class="btn" data-a="url">Link al progetto</button></div><p class="note">Il link contiene tutto il progetto e si apre in Quartonda su qualsiasi dispositivo. Nessun dato passa da un server.</p>`);
+  const d = dialog('Condividi la scheda', `<div class="opts"><button class="go" data-a="pdf">PDF per chi monta</button><button class="btn" data-a="png">Immagine</button><button class="btn" data-a="txt">Testo per WhatsApp</button>${EMBED ? '' : '<button class="btn" data-a="url">Link al progetto</button>'}</div><p class="note">${EMBED ? 'Il link al progetto è disponibile nella versione su GitHub.' : 'Il link contiene tutto il progetto e si apre in Quartonda su qualsiasi dispositivo. Nessun dato passa da un server.'}</p>`);
   const sheet = sheetCanvas(shown, ctx); let png, pdf; sheet.then(async c => { png = await toBlob(c); pdf = await toPdf(c); });
   $$('[data-a]', d).forEach(b => b.onclick = async () => { const a = b.dataset.a; if (a === 'txt') { d.close(); return copy(textSheet(shown, ctx), 'Testo copiato'); } if (a === 'url') { const u = projectLink(); d.close(); if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ title: cur.p.name || 'Progetto sub', url: u }); return; } catch (e) { if (e.name === 'AbortError') return; } } return copy(u, 'Link copiato'); }
     const c = await sheet; if (a === 'png') await give(png || await toBlob(c), fname() + '.png'); else await give(pdf || await toPdf(c), fname() + '.pdf'); });
@@ -164,9 +172,9 @@ async function shareDialog() {
 
 /* ---------- progetti ---------- */
 function projectsDialog() {
-  const list = [...projects].sort((a, b) => b.t - a.t); const d = dialog('Progetti', `<div class="opts" style="grid-template-columns:1fr 1fr"><button class="go" id="pnew">Nuovo</button><button class="btn" id="pdup">Duplica</button></div><ul class="pl" style="margin-top:10px">${list.map(x => `<li><button class="o" data-o="${esc(x.id)}" ${x === cur ? 'aria-current="true"' : ''}>${esc(x.p.name || 'Progetto senza nome')}<small>${x.p.n} × ${esc(modelById(x.p.model).name)}, ${new Date(x.t).toLocaleDateString('it-IT')}</small></button><button class="x" data-x="${esc(x.id)}" aria-label="Elimina ${esc(x.p.name || 'progetto senza nome')}">Elimina</button></li>`).join('')}</ul><p class="note">I progetti restano su questo dispositivo. Per portarli altrove usa il link dalla scheda.</p>`);
+  const list = [...projects].sort((a, b) => b.t - a.t); const d = dialog('Progetti', `<div class="opts" style="grid-template-columns:1fr 1fr"><button class="go" id="pnew">Nuovo</button><button class="btn" id="pdup">Duplica</button></div><ul class="pl" style="margin-top:10px">${list.map(x => `<li><button class="o" data-o="${esc(x.id)}" ${x === cur ? 'aria-current="true"' : ''}>${esc(x.p.name || 'Progetto senza nome')}<small>${x.p.n} × ${esc(modelById(x.p.model).name)}, ${new Date(x.t).toLocaleDateString('it-IT')}</small></button><button class="x" data-x="${esc(x.id)}" aria-label="Elimina ${esc(x.p.name || 'progetto senza nome')}">Elimina</button></li>`).join('')}</ul><p class="note">I progetti restano su questo dispositivo. ${EMBED ? '' : 'Per portarli altrove usa il link dalla scheda.'}</p>`);
   const open = x => { cur = x; pick = null; save(); d.close(); renderForm(); head(); compute(); };
-  $('#pnew').onclick = () => { const x = fresh(); projects.push(x); open(x); location.hash = '#/progetto'; }; $('#pdup').onclick = () => { const x = { ...structuredClone(cur), id: fresh().id }; x.p.name = (`${cur.p.name || 'Progetto'} copia`).slice(0, 60); projects.push(x); open(x); };
+  $('#pnew').onclick = () => { const x = fresh(); projects.push(x); open(x); location.hash = '#progetto'; }; $('#pdup').onclick = () => { const x = { ...structuredClone(cur), id: fresh().id }; x.p.name = (`${cur.p.name || 'Progetto'} copia`).slice(0, 60); projects.push(x); open(x); };
   $$('[data-o]', d).forEach(b => b.onclick = () => open(projects.find(x => x.id === b.dataset.o)));
   $$('[data-x]', d).forEach(b => b.onclick = () => { const i = projects.findIndex(x => x.id === b.dataset.x), [x] = projects.splice(i, 1); if (x === cur) { cur = projects[0] || fresh(); if (!projects.length) projects.push(cur); renderForm(); head(); compute(); } store.set('projects', projects); store.set('current', cur.id); d.close(); toast('Progetto eliminato', 'Annulla', () => { projects.push(x); cur = x; save(); renderForm(); head(); compute(); }); });
 }
@@ -219,17 +227,23 @@ function chart(r, ef) {
 /* ---------- navigazione ---------- */
 const pos = {}; let last = null;
 function route() {
-  const h = location.hash, m = h.match(/^#\/(\w+)(?:\/(.+))?$/); let v = m?.[1] || 'progetto';
-  if (v === 'apri') { try { const o = JSON.parse(unb64(m[2])), x = fresh(); x.p = sanitize(o.p); x.sel = cleanSel(o.s); projects.push(x); cur = x; save(); renderForm(); head(); compute(); toast('Progetto aperto e aggiunto ai tuoi'); history.replaceState(null, '', '#/config/' + (x.sel?.type || 'lr')); v = 'dettaglio'; if (!x.sel) { history.replaceState(null, '', '#/proposte'); v = 'proposte'; } } catch { toast('Il link del progetto non è leggibile. Fattelo rimandare.'); history.replaceState(null, '', '#/progetto'); v = 'progetto'; } }
+  const h = location.hash, m = h.match(/^#([a-z]+)(?:-(.+))?$/); let v = m?.[1] || 'progetto';
+  if (v === 'apri') { try { const o = JSON.parse(unb64(m[2])), x = fresh(); x.p = sanitize(o.p); x.sel = cleanSel(o.s); projects.push(x); cur = x; save(); renderForm(); head(); compute(); toast('Progetto aperto e aggiunto ai tuoi'); history.replaceState(null, '', '#config-' + (x.sel?.type || 'lr')); v = 'dettaglio'; if (!x.sel) { history.replaceState(null, '', '#proposte'); v = 'proposte'; } } catch { toast('Il link del progetto non è leggibile. Fattelo rimandare.'); history.replaceState(null, '', '#progetto'); v = 'progetto'; } }
   else if (v === 'config') { v = 'dettaglio'; if (Object.hasOwn(E.TYPES, m[2] || '') && cur.sel?.type !== m[2]) { cur.sel = { type: m[2], params: null }; pick = null; save(); } if (res) { document.body.dataset.view = v; select(); } }
   if (!['progetto', 'proposte', 'dettaglio', 'calcoli'].includes(v)) v = 'progetto';
   if (last && last !== v) pos[last] = scrollY; document.body.dataset.view = v; const tab = v === 'dettaglio' ? 'proposte' : v; $$('.tabs a').forEach(a => { const on = a.dataset.tab === tab || (innerWidth >= 1080 && tab === 'proposte' && a.dataset.tab === 'progetto'); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   if (last !== v) { scrollTo(0, v === 'dettaglio' ? 0 : pos[v] || 0); } last = v; if (v === 'proposte') thumbs(); if (v === 'dettaglio' || innerWidth >= 1080) { $('#v-dettaglio').scrollTop = 0; thumbs(); paint(); }
 }
 addEventListener('hashchange', route); let rs; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { thumbs(); paint(); }, 120); });
-$('#theme').onclick = () => { const t = document.documentElement.dataset.theme === 'buio' ? 'sole' : 'buio'; document.documentElement.dataset.theme = t; try { localStorage.setItem('quartonda.theme', t); } catch {} thumbs(); paint(); };
+$('#theme').onclick = () => { const t = document.documentElement.dataset.mode === 'buio' ? 'sole' : 'buio'; document.documentElement.dataset.mode = t; try { localStorage.setItem('quartonda.theme', t); } catch {} thumbs(); paint(); };
 $('#openProjects').onclick = projectsDialog; $('#info').onclick = infoDialog;
 renderForm(); renderCalc(); head(); route(); compute();
+// Nella versione di prova una nuova pubblicazione ricarica la pagina: i dati inseriti vengono ripresi.
+const hot = EMBED && globalThis.claude?.hot;
+if (hot) {
+  hot.snapshot?.(() => ({ projects, current: cur.id, calc: Q, hash: location.hash }));
+  hot.ready?.(d => { if (!Array.isArray(d?.projects) || !d.projects.length) return; projects = d.projects.filter(x => x?.id).map(x => ({ id: String(x.id), p: sanitize(x.p), sel: cleanSel(x.sel), t: +x.t || 0 })); cur = projects.find(x => x.id === d.current) || projects[0]; for (const k in Q) if (typeof d.calc?.[k] === typeof Q[k]) Q[k] = d.calc[k]; renderForm(); renderCalc(); head(); if (/^#[a-z]+(-\w+)?$/.test(d.hash || '') && d.hash !== location.hash) location.hash = d.hash; route(); compute(); });
+}
 
 /* ---------- offline e aggiornamenti ---------- */
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) { let reload = false; navigator.serviceWorker.register('sw.js').then(r => { const ask = w => toast('Nuova versione pronta', 'Aggiorna', () => { reload = true; w.postMessage('skip'); }); if (r.waiting && navigator.serviceWorker.controller) ask(r.waiting); r.onupdatefound = () => { const w = r.installing; w.onstatechange = () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ask(w); }; }; }).catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (reload) location.reload(); }); }
+if (!EMBED && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) { let reload = false; navigator.serviceWorker.register('sw.js').then(r => { const ask = w => toast('Nuova versione pronta', 'Aggiorna', () => { reload = true; w.postMessage('skip'); }); if (r.waiting && navigator.serviceWorker.controller) ask(r.waiting); r.onupdatefound = () => { const w = r.installing; w.onstatechange = () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ask(w); }; }; }).catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (reload) location.reload(); }); }
