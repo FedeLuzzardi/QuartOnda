@@ -10,7 +10,7 @@ App web installabile per i subwoofer degli eventi live. Disegna subito la config
 |---|---|
 | `js/engine.js` | Motore di calcolo, senza dipendenze dall'interfaccia |
 | `js/models.js` | Archivio dei sub, solo dati da scheda tecnica con fonte |
-| `js/styles.js` | Le quattro estetiche in prova, chiaro e scuro |
+| `js/styles.js` | Colori, scuro e chiaro |
 | `js/advice.js` | Motivazioni, pro e contro, avvisi, procedura di misura |
 | `js/draw.js`, `js/sheet.js` | Pianta quotata, mappe di direttività, scheda A4 in immagine e PDF |
 | `js/app.js`, `js/worker.js` | Interfaccia e calcolo in secondo piano |
@@ -30,4 +30,4 @@ I sub sono sorgenti puntiformi omnidirezionali su un piano, in campo libero. Par
 
 ## Licenze
 
-Caratteri con licenza SIL OFL (in `fonts/`). Il progetto non è affiliato ai marchi citati.
+Carattere Host Grotesk, licenza SIL OFL (in `fonts/`). Il progetto non è affiliato ai marchi citati.

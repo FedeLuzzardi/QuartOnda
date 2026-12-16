@@ -2,7 +2,7 @@ import * as E from './engine.js';
 import { MODELS, modelById } from './models.js';
 import { num, sign, why, prosCons, warnings, measureSteps, textSheet, where, rating } from './advice.js';
 import { drawHero, thumb, drawMap, mapView, drawSono, setFont } from './draw.js';
-import { STYLES, groupColor, bands } from './styles.js';
+import { THEMES, groupColor, bands } from './styles.js';
 import { sheetCanvas, toBlob, toPdf } from './sheet.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -13,14 +13,12 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('quarto
 const EMBED = globalThis.QO_EMBED === true; let saver = null;
 if (EMBED && globalThis.claude?.use) claude.use('downloads').then(x => { saver = x; }).catch(() => {});
 
-/* ---------- estetica ---------- */
-const root = document.documentElement; let look = store.get('look', {}); if (!look || typeof look !== 'object') look = {}; if (!Object.hasOwn(STYLES, look.style || '')) look.style = 'linea'; look.modes = look.modes || {};
-const mode = () => look.modes[look.style] || STYLES[look.style].mode, T = () => STYLES[look.style][mode()];
-const fontsOf = () => { const c = getComputedStyle(root); return { body: c.getPropertyValue('--body').trim(), head: c.getPropertyValue('--head').trim() }; };
+/* ---------- colori: scuro in partenza, chiaro a richiesta ---------- */
+const root = document.documentElement; let mode = store.get('mode', 'scuro'); if (!Object.hasOwn(THEMES, mode)) mode = 'scuro';
+const T = () => THEMES[mode], fontsOf = () => { const b = getComputedStyle(root).getPropertyValue('--body').trim(); return { body: b, head: b }; };
 function applyLook() {
-  root.dataset.style = look.style; root.dataset.mode = mode(); const t = T(); for (const k of ['bg', 'surface', 'raised', 'ink', 'soft', 'line', 'accent', 'on', 'stage']) root.style.setProperty('--' + k, t[k]);
-  root.style.colorScheme = mode() === 'scuro' ? 'dark' : 'light'; $('meta[name=theme-color]').content = t.bg; const f = fontsOf(); setFont(f.body); document.fonts.load(`600 13px ${f.body}`).then(() => paintCover()).catch(() => {});
-  $('#styles').innerHTML = Object.entries(STYLES).map(([k, s]) => `<button type="button" data-s="${k}" aria-pressed="${k === look.style}">${s.name}</button>`).join(''); $$('#styles button').forEach(b => b.onclick = () => { look.style = b.dataset.s; store.set('look', look); applyLook(); paintAll(); $(`#styles [data-s=${look.style}]`).focus(); });
+  const t = T(); root.dataset.mode = mode; for (const k of ['bg', 'surface', 'raised', 'ink', 'soft', 'line', 'accent', 'on', 'stage']) root.style.setProperty('--' + k, t[k]);
+  root.style.colorScheme = mode === 'scuro' ? 'dark' : 'light'; $('meta[name=theme-color]').content = t.bg; const f = fontsOf(); setFont(f.body); document.fonts.load(`600 13px ${f.body}`).then(() => paintCover()).catch(() => {});
 }
 
 /* ---------- campi: nome, min, max, passo, decimali, unità ---------- */
@@ -177,7 +175,7 @@ async function give(blob, name) {
 
 $('#share').onclick = () => {
   if (!shown) return; dialog('Condividi la scheda', `<label class="name">Nome dell'evento<input id="pname" maxlength="60" autocomplete="off" placeholder="Facoltativo" value="${esc(cur.p.name)}"></label><div class="opts"><button class="go" data-a="pdf">PDF</button><button data-a="png">Immagine</button><button data-a="txt">Copia testo per WhatsApp</button>${EMBED ? '' : '<button data-a="url">Link al progetto</button>'}</div>`);
-  $('#pname').oninput = e => { cur.p.name = e.target.value.slice(0, 60); save(); }; const sheet = () => sheetCanvas(shown, ctx, STYLES[look.style].chiaro, fontsOf());
+  $('#pname').oninput = e => { cur.p.name = e.target.value.slice(0, 60); save(); }; const sheet = () => sheetCanvas(shown, ctx, THEMES.chiaro, fontsOf());
   $$('[data-a]', D).forEach(b => b.onclick = async () => { const a = b.dataset.a; if (a === 'txt') { D.close(); return copy(textSheet(shown, ctx), 'Testo copiato'); } if (a === 'url') { const u = projectLink(); D.close(); if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ title: cur.p.name || 'Progetto sub', url: u }); return; } catch (e) { if (e.name === 'AbortError') return; } } return copy(u, 'Link copiato'); } b.disabled = true; const c = await sheet(); await give(a === 'png' ? await toBlob(c) : await toPdf(c), `${fname()}.${a}`); b.disabled = false; });
 };
 
@@ -188,8 +186,8 @@ $('#openProjects').onclick = () => {
   $('#pname').oninput = e => { cur.p.name = e.target.value.slice(0, 60); save(); const b = $('[aria-current] b', D); if (b) b.textContent = cur.p.name || 'Senza nome'; }; $('#pnew').onclick = () => { cur = fresh(); projects.push(cur); opened(); toast('Nuovo progetto'); }; $('#pdup').onclick = () => { const x = { ...structuredClone(cur), id: fresh().id }; x.p.name = `${cur.p.name || 'Progetto'} copia`.slice(0, 60); projects.push(x); cur = x; opened(); toast('Progetto duplicato'); };
   $$('[data-o]', D).forEach(b => b.onclick = () => { cur = projects.find(x => x.id === b.dataset.o); opened(); }); $$('[data-x]', D).forEach(b => b.onclick = () => { const i = projects.findIndex(x => x.id === b.dataset.x), [x] = projects.splice(i, 1), was = x === cur; if (was) { cur = projects[0] || fresh(); if (!projects.length) projects.push(cur); } opened(); toast('Progetto eliminato', 'Annulla', () => { projects.push(x); if (was) cur = x; opened(); }); });
 };
-$('#info').onclick = () => dialog('Metodo e fonti', `<h3>Come calcola</h3><p>Ogni sub è trattato come una sorgente puntiforme che emette in tutte le direzioni, all'aperto e senza ostacoli. Il livello in un punto è la somma delle onde di tutti i sub. La velocità del suono è quella a 20 °C.</p><h3>Cosa va misurato</h3><p>Le distanze sono geometria. Delay, livelli e frequenze di cancellazione sono teorici e vanno confermati sul posto. Pareti, palco, fase del preset e allineamento con il main non sono nel modello.</p><h3>Come nasce l'ordine</h3><p>Uniformità, spinta e silenzio sul palco ricevono un voto da 0 a 100. La priorità che scegli pesa il 60 per cento, le altre due il 27 e il 13.</p><h3>Verifica delle formule</h3><p>Ogni versione viene confrontata con due simulazioni separate, la somma degli impulsi nel tempo e l'equazione delle onde in tre dimensioni.</p><h3>Schede tecniche</h3><ul class="plain">${MODELS.filter(m => !m.generic).map(m => `<li><a href="${m.url}" target="_blank" rel="noopener">${m.brand} ${m.name}</a>${m.band}. ${m.spl}.</li>`).join('')}</ul><p class="note">Quartonda non è affiliata ai marchi citati. Caratteri con licenza SIL OFL.</p>`);
-$('#theme').onclick = () => { look.modes[look.style] = mode() === 'scuro' ? 'chiaro' : 'scuro'; store.set('look', look); applyLook(); paintAll(); };
+$('#info').onclick = () => dialog('Metodo e fonti', `<h3>Come calcola</h3><p>Ogni sub è trattato come una sorgente puntiforme che emette in tutte le direzioni, all'aperto e senza ostacoli. Il livello in un punto è la somma delle onde di tutti i sub. La velocità del suono è quella a 20 °C.</p><h3>Cosa va misurato</h3><p>Le distanze sono geometria. Delay, livelli e frequenze di cancellazione sono teorici e vanno confermati sul posto. Pareti, palco, fase del preset e allineamento con il main non sono nel modello.</p><h3>Come nasce l'ordine</h3><p>Uniformità, spinta e silenzio sul palco ricevono un voto da 0 a 100. La priorità che scegli pesa il 60 per cento, le altre due il 27 e il 13.</p><h3>Verifica delle formule</h3><p>Ogni versione viene confrontata con due simulazioni separate, la somma degli impulsi nel tempo e l'equazione delle onde in tre dimensioni.</p><h3>Schede tecniche</h3><ul class="plain">${MODELS.filter(m => !m.generic).map(m => `<li><a href="${m.url}" target="_blank" rel="noopener">${m.brand} ${m.name}</a>${m.band}. ${m.spl}.</li>`).join('')}</ul><p class="note">Quartonda non è affiliata ai marchi citati. Carattere Host Grotesk, licenza SIL OFL.</p>`);
+$('#theme').onclick = () => { mode = mode === 'scuro' ? 'chiaro' : 'scuro'; store.set('mode', mode); applyLook(); paintAll(); };
 
 /* ---------- calcoli rapidi ---------- */
 const C20 = E.soundSpeed(20), QD = { tool: 'righe', mode: 'grad', from: 'd', d: 1.4, ms: 4.08, f: 61, fc: 90, n: 6, s: 1.5, arc: 'el', by: 'ang', ang: 60, R: 6, sf: 100, wl: 80, dist: 10, tms: 29, temp: 20 }, Q = { ...QD, ...store.get('calc', {}) };
@@ -238,7 +236,7 @@ applyLook(); renderAsk(); renderCalc(); route(); compute();
 
 // Nella versione di prova un aggiornamento ricarica la pagina: i dati inseriti vengono ripresi.
 const hot = EMBED && globalThis.claude?.hot;
-if (hot) { hot.snapshot?.(() => ({ projects, current: cur.id, look, calc: Q, hash: location.hash })); hot.ready?.(d => { const l = load(d?.projects); if (!l.length) return; projects = l; cur = projects.find(x => x.id === d.current) || projects[0]; if (Object.hasOwn(STYLES, d.look?.style || '')) look = { style: d.look.style, modes: d.look.modes || {} }; for (const k in Q) if (typeof d.calc?.[k] === typeof Q[k]) Q[k] = d.calc[k]; applyLook(); renderAsk(); renderCalc(); if (d.hash === '#calcoli') location.hash = d.hash; compute(); }); }
+if (hot) { hot.snapshot?.(() => ({ projects, current: cur.id, mode, calc: Q, hash: location.hash })); hot.ready?.(d => { const l = load(d?.projects); if (!l.length) return; projects = l; cur = projects.find(x => x.id === d.current) || projects[0]; if (Object.hasOwn(THEMES, d.mode || '')) mode = d.mode; for (const k in Q) if (typeof d.calc?.[k] === typeof Q[k]) Q[k] = d.calc[k]; applyLook(); renderAsk(); renderCalc(); if (d.hash === '#calcoli') location.hash = d.hash; compute(); }); }
 
 /* ---------- offline e aggiornamenti ---------- */
 if (!EMBED && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) { let reload = false; navigator.serviceWorker.register('sw.js').then(r => { const ask = w => toast('Nuova versione pronta', 'Aggiorna', () => { reload = true; w.postMessage('skip'); }); if (r.waiting && navigator.serviceWorker.controller) ask(r.waiting); r.onupdatefound = () => { const w = r.installing; w.onstatechange = () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ask(w); }; }; }).catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (reload) location.reload(); }); }
