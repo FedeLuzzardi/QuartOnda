@@ -5,6 +5,7 @@ import { drawHero, thumb, drawMap, mapView, drawSono, setFont } from './draw.js'
 import { HOW } from './advice.js';
 import { THEMES, groupColor, bands } from './styles.js';
 import { wave } from './wave.js';
+import { opening } from './opening.js';
 import { scene } from './scene.js';
 import { sheetCanvas, toBlob, toPdf } from './sheet.js';
 
@@ -301,22 +302,14 @@ function route() {
   if (D.open) D.close(); const was = document.body.dataset.view; document.body.dataset.view = v; $$('.tabs a').forEach(a => a.dataset.tab === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); if (was !== v || v === 'nuovo') scrollTo(0, 0);
   if (v === 'home') { renderHome(); sea.start(); } else sea.stop(); if (v === 'nuovo') { renderStep((parseInt(m?.[2]) || 1) - 1); const i = (parseInt(m?.[2]) || 1) - 1; if (!calm() && was === 'nuovo' && i !== stepNow) $$('#wz h1,.wb').forEach((e, k) => e.animate([{ opacity: 0, transform: `translateX(${i > stepNow ? 34 : -34}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, delay: k * 45, easing: EASE, fill: 'backwards' })); stepNow = i; $('#wz h1').focus({ preventScroll: true }); } else stepNow = -1; if (v === 'disposizione') { if (!res) compute(); if (shown) fitTitle(); paintVisual(); } if (was !== v && !calm() && v !== 'nuovo') $(`#v-${v}`).animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE });
 }
-/** Installazione: finestra di Chrome quando è disponibile, altrimenti i passaggi da fare a mano. */
-const PAGE = 'https://fedeluzzardi.github.io/QuartOnda/', installed = () => matchMedia('(display-mode:standalone)').matches || navigator.standalone === true;
-const instShow = () => { $('#inst').hidden = installed(); };
-function instHelp() {
-  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua), and = /Android/.test(ua);
-  if (EMBED) { dialog('Installa l\'app', `<p>Questa è un'anteprima e non si può installare. Apri questo indirizzo in ${ios ? 'Safari' : 'Chrome'}.</p><p class="addr">${PAGE}</p><button class="go" type="button" id="cpa">Copia l'indirizzo</button>`); $('#cpa', D).onclick = () => copy(PAGE, 'Indirizzo copiato'); return; }
-  const li = ios ? ['Apri questa pagina in Safari.', 'Tocca il pulsante Condividi.', 'Scegli "Aggiungi alla schermata Home".'] : and ? ['Apri questa pagina in Chrome. Da WhatsApp, Instagram o altre app non si può installare.', 'Tocca i tre puntini in alto a destra.', 'Scegli "Aggiungi a schermata Home" o "Installa app".', 'Se la voce non c\'è, controlla che Quartonda non sia già installata.'] : ['Apri questa pagina in Chrome o Edge.', 'Premi l\'icona di installazione a destra nella barra dell\'indirizzo.'];
-  dialog('Installa l\'app', `<ol class="steps">${li.map(x => `<li>${x}</li>`).join('')}</ol><p class="addr">${PAGE}</p><button class="go" type="button" id="cpa">Copia l'indirizzo</button>`); $('#cpa', D).onclick = () => copy(PAGE, 'Indirizzo copiato');
-}
-$('#instb').onclick = async () => { const e = window.QO_INSTALL; if (!e) return instHelp(); window.QO_INSTALL = null; e.prompt(); const { outcome } = await e.userChoice; if (outcome === 'accepted') $('#inst').hidden = true; };
-addEventListener('qo-install', instShow); addEventListener('appinstalled', () => { $('#inst').hidden = true; toast('Quartonda è installata'); }); instShow();
 // È un'app, non una pagina: niente menu e niente trascinamenti tenendo premuto, tranne dove si scrive.
 for (const t of ['contextmenu', 'dragstart']) document.addEventListener(t, e => { if (!e.target.closest?.('input,textarea')) e.preventDefault(); });
 addEventListener('hashchange', route); let rs, rw = innerWidth; addEventListener('resize', () => { if (innerWidth === rw) return; rw = innerWidth; clearTimeout(rs); rs = setTimeout(() => { if (shown) fitTitle(); paintVisual(); if (document.body.dataset.view === 'home') sea.start(); }, 120); });
 let tx = null; $('#plan').addEventListener('touchstart', e => { tx = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true }); $('#plan').addEventListener('touchend', e => { if (!tx) return; const dx = e.changedTouches[0].clientX - tx[0], dy = e.changedTouches[0].clientY - tx[1]; tx = null; if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) step(dx < 0 ? 1 : -1); }, { passive: true });
 applyLook(); if (cur) renderAsk(); renderCalc(); save0(); route();
+
+/* ---------- apertura ---------- */
+{ const h = document.documentElement; if (h.classList.contains('boot') && document.body.dataset.view === 'home') { sea.stop(); opening(mode, T().bg, () => { if (document.body.dataset.view !== 'home') return; sea.start(true); $$('.intro h1,.intro p,.acts>*,#recent').forEach((e, i) => e.animate([{ opacity: 0, transform: 'translateY(30px)' }, { opacity: 1, transform: 'none' }], { duration: 620, delay: [260, 120, 60, 130, 190][i] ?? 190, easing: EASE, fill: 'backwards' })); }); } h.classList.remove('boot'); }
 
 // Nella versione di prova un aggiornamento ricarica la pagina: i dati inseriti vengono ripresi.
 const hot = EMBED && globalThis.claude?.hot;

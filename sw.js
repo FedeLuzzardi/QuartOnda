@@ -1,7 +1,7 @@
 // Quartonda offline. Tutto l'occorrente è nella cache: l'app si apre anche senza rete.
 // A ogni pubblicazione si cambia V: l'app avvisa che c'è una versione nuova.
-const V = 'quartonda-3.2.1';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/engine.js', 'js/models.js', 'js/styles.js', 'js/advice.js', 'js/draw.js', 'js/sheet.js', 'js/worker.js', 'js/wave.js', 'js/scene.js', 'fonts/host-grotesk.woff2', 'icons/onde-192.png', 'icons/onde-512.png', 'icons/onde-maskable.png', 'icons/onde-180.png'];
+const V = 'quartonda-3.3.0';
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/engine.js', 'js/models.js', 'js/styles.js', 'js/advice.js', 'js/draw.js', 'js/sheet.js', 'js/worker.js', 'js/wave.js', 'js/scene.js', 'js/opening.js', 'fonts/host-grotesk.woff2', 'icons/onde-192.png', 'icons/onde-512.png', 'icons/onde-maskable.png', 'icons/onde-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('quartonda-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
