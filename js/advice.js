@@ -92,3 +92,19 @@ export function textSheet(k, ctx) {
   k.groups.forEach(q => L.push(`${q.name}, sub ${q.ids.join(', ')} (${where(k, q).toLowerCase()}${q.rev ? ', girati verso il palco' : ''}): ${num(q.ms, 2)} ms, polarità ${q.pol < 0 ? 'INVERSA' : 'normale'}`));
   L.push('', 'Numerazione da sinistra vista dalla regia, prima la fila davanti.', 'Delay teorici a 20 °C, da verificare con la misura.'); return L.join('\n');
 }
+
+/** Una spiegazione breve per ogni disposizione. */
+export const HOW = {
+  lr: 'Metà dei sub a sinistra e metà a destra, tutti uguali. Al centro si sommano, di lato le due metà arrivano in tempi diversi e a certe frequenze si annullano.',
+  center: 'Tutti i sub vicini al centro lavorano come una sorgente sola, quindi il suono è regolare da un lato all\'altro.',
+  line: 'I sub sono in fila, allo stesso passo e senza delay. Il suono si concentra al centro, tanto più quanto la linea è lunga.',
+  arcPhys: 'I sub sono disposti in curva, con quelli esterni più indietro e ruotati. L\'onda esce già allargata.',
+  arcEl: 'I sub restano in linea, ma quelli esterni suonano un po\' dopo. L\'onda si allarga come se fossero in curva.',
+  grad: 'Due file rivolte al pubblico. Quella dietro è invertita e parte quando la raggiunge il suono di quella davanti: verso il palco si annullano, verso il pubblico si sommano.',
+  gradArc: 'Due file rivolte al pubblico, con quella dietro invertita e ritardata per cancellare sul palco. In più i sub esterni sono ritardati per allargare la copertura.',
+  rev: 'La fila dietro guarda il palco, è invertita e ritardata. Sul palco i due suoni arrivano insieme e opposti, quindi si annullano.',
+  revArc: 'La fila dietro guarda il palco ed è invertita e ritardata per cancellare. In più i sub esterni sono ritardati per allargare la copertura.',
+  rev21: 'Ogni tre sub affiancati, quello in mezzo guarda il palco, è invertito e ritardato. Occupa la profondità di un solo cabinet.',
+  ef: 'File una davanti all\'altra. Parte quella vicina al palco e ognuna davanti aspetta che arrivi il suono: verso il pubblico si sommano tutte, verso il palco arrivano sfasate.',
+  efArc: 'File una davanti all\'altra che partono in sequenza verso il pubblico. In più i sub esterni sono ritardati per allargare la copertura.'
+};
