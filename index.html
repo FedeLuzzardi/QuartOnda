@@ -12,18 +12,29 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="css/app.css">
 </head>
-<body data-view="disposizione">
+<body data-view="home">
 <header class="top">
-  <a class="mark" href="#disposizione">Quartonda</a>
+  <a class="ic home" href="#home" aria-label="Torna ai progetti"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5.500 8 12l6.500 6.500"/></svg></a>
+  <a class="mark" href="#home">Quartonda</a>
+  <button class="pn" id="proj" type="button" aria-label="Opzioni del progetto"><span id="projName"></span><svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.500 6 6.500l5-5"/></svg></button>
+  <span class="cn">Calcoli</span>
   <nav class="tabs" aria-label="Sezioni">
     <a href="#disposizione" data-tab="disposizione"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.500h18"/><rect x="3.700" y="10" width="4.600" height="4" rx=".6"/><rect x="9.700" y="10" width="4.600" height="4" rx=".6"/><rect x="15.700" y="10" width="4.600" height="4" rx=".6"/><path d="M6 18.500c3.500 1.600 8.500 1.600 12 0"/></svg><span>Disposizione</span></a>
     <a href="#calcoli" data-tab="calcoli"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c2.300-8 4.500-8 6.800 0s4.500 8 6.800 0c1-3.500 2.200-5.500 4.400-5.500"/></svg><span>Calcoli</span></a>
   </nav>
-  <button class="ic" id="openProjects" type="button" aria-label="Progetti salvati"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 7.500a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></button>
   <button class="ic" id="theme" type="button" aria-label="Cambia tra chiaro e scuro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="f" d="M12 4a8 8 0 0 1 0 16z"/></svg></button>
   <button class="ic" id="info" type="button" aria-label="Guida e metodo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 7.800v.4"/></svg></button>
 </header>
 <main>
+  <div id="v-home">
+    <canvas id="sea" aria-hidden="true"></canvas>
+    <div class="hin">
+      <div class="intro"><h1>Quartonda</h1><p>Dove mettere i sub, con che delay e con che polarità.</p></div>
+      <div class="acts"><button class="go" id="new" type="button">Nuovo progetto</button><a class="sec" href="#calcoli">Calcoli rapidi</a></div>
+      <section id="recent" aria-label="I tuoi progetti"></section>
+    </div>
+  </div>
+  <div id="v-nuovo"><div id="scene"></div><div id="wz"></div></div>
   <div id="v-disposizione">
     <div class="col left">
     <section class="ask" id="ask" aria-label="Dati"></section>

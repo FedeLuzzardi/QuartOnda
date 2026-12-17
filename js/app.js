@@ -4,6 +4,8 @@ import { num, sign, why, headline, highlights, prosCons, warnings, measureSteps,
 import { drawHero, thumb, drawMap, mapView, drawSono, setFont } from './draw.js';
 import { HOW } from './advice.js';
 import { THEMES, groupColor, bands } from './styles.js';
+import { wave } from './wave.js';
+import { scene } from './scene.js';
 import { sheetCanvas, toBlob, toPdf } from './sheet.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -36,11 +38,15 @@ function sanitize(o = {}) {
 const cleanSel = s => s && Object.hasOwn(E.TYPES, s.type) ? { type: s.type, params: s.params && typeof s.params === 'object' ? { s: +s.params.s || 1.5, g: +s.params.g || 1.5, ang: Math.max(0, Math.min(150, +s.params.ang || 0)), rows: [2, 3, 4].includes(s.params.rows) ? s.params.rows : 2 } : null } : null;
 
 /* ---------- stato ---------- */
-const load = a => (Array.isArray(a) ? a : []).filter(x => x && x.id).map(x => ({ id: String(x.id), p: sanitize(x.p), sel: cleanSel(x.sel), t: +x.t || 0 }));
-let projects = load(store.get('projects', [])); const fresh = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), p: sanitize(), sel: null, t: Date.now() });
-let cur = projects.find(x => x.id === store.get('current', '')) || projects[0]; if (!cur) { cur = fresh(); projects.push(cur); }
+const snapOk = s => s && Array.isArray(s.b) && s.b.length < 40 && s.b.every(x => Array.isArray(x) && x.every(Number.isFinite)) ? { n: String(s.n).slice(0, 60), w: +s.w || 1, d: +s.d || .7, b: s.b } : null;
+const load = a => (Array.isArray(a) ? a : []).filter(x => x && x.id).map(x => ({ id: String(x.id), p: sanitize(x.p), sel: cleanSel(x.sel), t: +x.t || 0, snap: snapOk(x.snap) }));
+// i progetti senza nome e con i soli valori di partenza li creava la versione precedente: non contengono lavoro
+const blank = x => !x.p.name && !x.sel && JSON.stringify(x.p) === JSON.stringify(sanitize());
+let projects = load(store.get('projects', [])).filter(x => !blank(x)); const fresh = p => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), p: sanitize(p), sel: null, t: Date.now(), snap: null });
+let cur = projects.find(x => x.id === store.get('current', '')) || null;
+const label = x => x.p.name || `${x.p.n} × ${modelById(x.p.model).generic ? 'sub generici' : modelById(x.p.model).name}`;
 let res = null, shown = null, ctx = null, freq = 63, view = 'posa', cov = 'map', pick = null, all = false, openMore = new Set();
-const save = () => { cur.t = Date.now(); store.set('projects', projects); store.set('current', cur.id); };
+const save = () => { if (cur) cur.t = Date.now(); store.set('projects', projects); store.set('current', cur?.id || ''); $('#projName').textContent = cur ? label(cur) : ''; document.body.classList.toggle('noproj', !cur); };
 let tt; function toast(msg, act, fn) { const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${act ? `<button type="button">${esc(act)}</button>` : ''}`; t.classList.add('on'); if (act) $('button', t).onclick = () => { t.classList.remove('on'); fn(); }; clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), act ? 7000 : 3200); }
 
 /* ---------- valore con cursore e passi ---------- */
@@ -102,17 +108,18 @@ const ASK = {
 /* ---------- calcolo in secondo piano ---------- */
 let worker = null, job = 0, deb; try { worker = EMBED ? new Worker(URL.createObjectURL(new Blob([globalThis.QO_WORKER], { type: 'text/javascript' }))) : new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => { if (e.data.id === job && e.data.r) got(e.data.r); else if (e.data.err) { worker = null; compute(); } }; worker.onerror = () => { worker = null; compute(); }; } catch { worker = null; }
 function changed() { save(); document.body.classList.add('busy'); clearTimeout(deb); deb = setTimeout(compute, 140); }
-function compute() { job++; if (worker) worker.postMessage({ id: job, p: cur.p }); else got(E.advise(cur.p, modelById(cur.p.model))); }
-function got(r) { res = r; ctx = r.ctx; document.body.classList.remove('busy'); select(); }
+function compute() { if (!cur) return; job++; if (worker) worker.postMessage({ id: job, p: cur.p }); else got(E.advise(cur.p, modelById(cur.p.model))); }
+function got(r) { if (!cur) return; res = r; ctx = r.ctx; document.body.classList.remove('busy'); select(); }
 
 /* ---------- proposta mostrata ---------- */
 function select() {
   if (!res) return; const ok = res.ok; document.body.classList.toggle('none', !ok.length);
   if (!ok.length) { shown = null; $('#badge').textContent = 'Nessuna configurazione'; $('#title').textContent = 'Non ci sta'; $('#alts').innerHTML = ''; $('#more').innerHTML = `<div class="empty"><p>Con questi spazi nessuna disposizione è possibile. Il motivo più comune:</p><p><b>${esc(res.out[0]?.why || '')}</b></p><p>Riduci i sub o aumenta lo spazio.</p></div>`; $('#vt').innerHTML = ''; $('#cover').hidden = true; return; }
   const base = ok.find(k => k.type === cur.sel?.type) || ok[0]; shown = base; tops = highlights(ok, ctx); if (!tops.some(([k]) => k.type === base.type)) all = true; if (cur.sel?.params && base.type === cur.sel.type) { const r = E.rebuild(base.type, cur.sel.params, cur.p, modelById(cur.p.model)); if (r.boxes) shown = r; }
-  paintAll();
+  snapshot(); paintAll();
 }
 let tops = []; const visible = () => all ? [...tops, ...res.ok.filter(k => !tops.some(([x]) => x === k)).map(k => [k, `Uniformità ${rating('uni', k.metrics.spread).toLowerCase()}`])] : tops;
+function snapshot() { cur.snap = { n: shown.name, w: ctx.m.w, d: ctx.m.d, b: shown.boxes.map(b => [+b.x.toFixed(2), +b.y.toFixed(2), +b.ang.toFixed(1), b.rev ? 1 : 0, b.pol]) }; store.set('projects', projects); }
 const idx = () => visible().findIndex(([k]) => k.type === shown.type);
 function choose(t) { cur.sel = { type: t, params: null }; pick = null; save(); select(); }
 function step(d) { if (!shown) return; const v = visible(), n = v.length; choose(v[(idx() + d + n) % n][0].type); $('#alts [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }
@@ -154,7 +161,7 @@ function moreHtml() {
 $('#more').addEventListener('toggle', e => { const d = e.target; d.open ? openMore.add(d.dataset.more) : openMore.delete(d.dataset.more); }, true);
 function renderMore() {
   $('#more').innerHTML = moreHtml(); if ($('#reset')) $('#reset').onclick = () => { cur.sel.params = null; save(); select(); };
-  bindFields($('#more'), DF, c => shown[c], (c, v) => { const params = { s: shown.s, g: shown.g, ang: shown.ang, rows: shown.rows, ...(cur.sel?.params || {}), [c]: v }, r = E.rebuild(shown.type, params, cur.p, modelById(cur.p.model)), msg = $('#dmsg'); if (r.why) { msg.hidden = false; msg.textContent = r.why; return; } msg.hidden = true; cur.sel = { type: shown.type, params }; save(); shown = r; paintVisual(); refreshNumbers(); });
+  bindFields($('#more'), DF, c => shown[c], (c, v) => { const params = { s: shown.s, g: shown.g, ang: shown.ang, rows: shown.rows, ...(cur.sel?.params || {}), [c]: v }, r = E.rebuild(shown.type, params, cur.p, modelById(cur.p.model)), msg = $('#dmsg'); if (r.why) { msg.hidden = false; msg.textContent = r.why; return; } msg.hidden = true; cur.sel = { type: shown.type, params }; save(); shown = r; snapshot(); paintVisual(); refreshNumbers(); });
 }
 /** Durante un ritocco aggiorna i numeri e lascia al loro posto i comandi sotto il dito. */
 function refreshNumbers() { const n = document.createElement('div'); n.innerHTML = moreHtml(); for (const q of ['.set', '.rates', '.warn', '[data-more=why]', '[data-more=pos]', '[data-more=mis]']) $(q, $('#more')).replaceWith($(q, n)); if (!$('#reset')) { const b = $('#reset', n); $('[data-more=adj] > div').append(b); b.onclick = () => { cur.sel.params = null; save(); select(); }; } }
@@ -181,14 +188,49 @@ $('#share').onclick = () => {
 };
 
 /* ---------- progetti, metodo ---------- */
-const opened = () => { pick = null; save(); if (D.open) D.close(); renderAsk(); compute(); };
-$('#openProjects').onclick = () => {
-  const list = [...projects].sort((a, b) => b.t - a.t); dialog('Progetti', `<div class="two"><button class="go" id="pnew">Nuovo</button><button id="pdup">Duplica</button></div><label class="name">Nome di questo progetto<input id="pname" maxlength="60" autocomplete="off" placeholder="Senza nome" value="${esc(cur.p.name)}"></label><ul class="pl">${list.map(x => `<li><button class="o" data-o="${esc(x.id)}" ${x === cur ? 'aria-current="true"' : ''}><b>${esc(x.p.name || 'Senza nome')}</b><small>${x.p.n} × ${esc(modelById(x.p.model).name)}, ${new Date(x.t).toLocaleDateString('it-IT')}</small></button><button class="x" data-x="${esc(x.id)}" aria-label="Elimina ${esc(x.p.name || 'progetto senza nome')}">Elimina</button></li>`).join('')}</ul><p class="note">Restano salvati in questo browser.</p>`);
-  $('#pname').oninput = e => { cur.p.name = e.target.value.slice(0, 60); save(); const b = $('[aria-current] b', D); if (b) b.textContent = cur.p.name || 'Senza nome'; }; $('#pnew').onclick = () => { cur = fresh(); projects.push(cur); opened(); toast('Nuovo progetto'); }; $('#pdup').onclick = () => { const x = { ...structuredClone(cur), id: fresh().id }; x.p.name = `${cur.p.name || 'Progetto'} copia`.slice(0, 60); projects.push(x); cur = x; opened(); toast('Progetto duplicato'); };
-  $$('[data-o]', D).forEach(b => b.onclick = () => { cur = projects.find(x => x.id === b.dataset.o); opened(); }); $$('[data-x]', D).forEach(b => b.onclick = () => { const i = projects.findIndex(x => x.id === b.dataset.x), [x] = projects.splice(i, 1), was = x === cur; if (was) { cur = projects[0] || fresh(); if (!projects.length) projects.push(cur); } opened(); toast('Progetto eliminato', 'Annulla', () => { projects.push(x); if (was) cur = x; opened(); }); });
-};
+const opened = () => { pick = null; all = false; view = 'posa'; res = null; shown = null; save(); if (D.open) D.close(); $('#badge').textContent = 'Un momento'; $('#title').textContent = 'Calcolo la disposizione'; $('#line').textContent = ''; renderAsk(); compute(); location.hash = '#disposizione'; };
+function projectDialog(x) {
+  dialog('Progetto', `<label class="name">Nome<input id="pname" maxlength="60" autocomplete="off" placeholder="${esc(label({ p: { ...x.p, name: '' } }))}" value="${esc(x.p.name)}"></label><div class="two"><button id="pdup">Duplica</button><button id="pdel" class="del">Elimina</button></div>`, 'Fatto'); onClose = renderHome;
+  $('#pname').oninput = e => { x.p.name = e.target.value.slice(0, 60); const t = x.t; save(); x.t = x === cur ? x.t : t; };
+  $('#pdup').onclick = () => { const y = { ...structuredClone(x), id: fresh().id, t: Date.now() }; y.p.name = `${label(x)} copia`.slice(0, 60); projects.push(y); cur = y; opened(); toast('Progetto duplicato'); };
+  $('#pdel').onclick = () => { const was = x === cur; projects = projects.filter(y => y !== x); if (was) { cur = null; res = shown = null; } save(); D.close(); if (was) location.hash = '#home'; renderHome(); toast('Progetto eliminato', 'Annulla', () => { projects.push(x); save(); renderHome(); }); };
+}
+$('#proj').onclick = () => cur && projectDialog(cur);
+
+/* ---------- ingresso ---------- */
+const sea = wave($('#sea'), T), day = t => { const d = new Date(t), n = new Date(), k = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return k <= 0 ? 'Oggi' : k === 1 ? 'Ieri' : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', ...(d.getFullYear() !== n.getFullYear() && { year: 'numeric' }) }); };
+function renderHome() {
+  const list = [...projects].sort((a, b) => b.t - a.t), t = T();
+  document.body.classList.toggle('empty', !list.length); $('#recent').innerHTML = list.length ? `<h2>I tuoi progetti</h2><ul>${list.map(x => { const s = x.snap, pic = s ? thumb({ boxes: s.b.map(([px, y, ang, rev, pol]) => ({ x: px, y, ang, rev, pol })) }, { m: { w: s.w, d: s.d }, p: x.p }, t, 92, 60) : ''; return `<li><button type="button" class="pj" data-o="${esc(x.id)}"><span class="pic">${pic}</span><span class="tx"><b>${esc(label(x))}</b><small>${s ? esc(s.n) : 'Apri per calcolare'}</small><small>${x.p.name ? `${x.p.n} × ${esc(modelById(x.p.model).name)}, ` : ''}${day(x.t)}</small></span></button><button type="button" class="dots" data-e="${esc(x.id)}" aria-label="Opzioni di ${esc(label(x))}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.500" r="1.600"/><circle cx="12" cy="12" r="1.600"/><circle cx="12" cy="18.500" r="1.600"/></svg></button></li>`; }).join('')}</ul>` : '';
+  $$('[data-o]').forEach(b => b.onclick = () => { cur = projects.find(x => x.id === b.dataset.o); const t = cur.t; opened(); cur.t = t; store.set('projects', projects); }); $$('[data-e]').forEach(b => b.onclick = () => projectDialog(projects.find(x => x.id === b.dataset.e)));
+}
+
+/* ---------- progetto nuovo, un passo alla volta ---------- */
+const STEPS = ['model', 'n', 'palco', 'posto', 'pubblico', 'taglio'], WF = { ...F };
+let draft = null, show = null;
+const blankDraft = () => ({ ...sanitize({ n: 4, stageW: 10, stageD: 8, depth: 2.5, audW: 20, audD: 25 }), model: null, done: 0 });
+function renderStep(i) {
+  if (!draft) draft = store.get('draft', null); draft = draft && typeof draft === 'object' ? { ...sanitize(draft), model: MODELS.some(m => m.id === draft.model) ? draft.model : null, done: +draft.done || 0 } : blankDraft();
+  i = Math.max(0, Math.min(i, draft.done, STEPS.length - 1)); const st = STEPS[i], p = draft, keep = () => { store.set('draft', draft); show(st, draft); }, go = () => { draft.done = Math.max(draft.done, i + 1); store.set('draft', draft); location.hash = `#nuovo-${i + 2}`; };
+  const fin = () => { const x = fresh({ ...draft, name: '' }); projects.push(x); cur = x; store.set('recent', [p.model, ...store.get('recent', []).filter(m => m !== p.model)].slice(0, 3)); draft = null; store.set('draft', null); history.replaceState(null, '', '#home'); opened(); };
+  const q = (k, l, h) => field('w', k, WF[k], p[k], h, l), m = modelById(p.model || 'dbs182'); let title, body, next = 'Avanti';
+  if (st === 'model') { const rec = store.get('recent', []), ids = [...MODELS].filter(x => !x.generic), used = (Array.isArray(rec) ? rec : []).map(id => ids.find(x => x.id === id)).filter(Boolean), card = x => `<button type="button" data-m="${x.id}" aria-pressed="${x.id === p.model}"><b>${x.name}</b><small>${x.generic ? 'Inserisci le misure' : x.brand}</small></button>`; title = 'Che sub usi?'; body = `${used.length ? `<p class="br">Usati di recente</p><div class="cards">${used.map(card).join('')}</div><p class="br">Tutti</p>` : ''}<div class="cards">${ids.filter(x => !used.includes(x)).map(card).join('')}${card({ id: 'generico', name: 'Altro modello', generic: true })}</div>${p.model === 'generico' ? ['gw', 'gh', 'gd'].map(k => q(k)).join('') : ''}`; }
+  if (st === 'n') { title = 'Quanti ne hai?'; body = `<div class="quick six">${[2, 4, 6, 8, 12, 16].map(v => `<button type="button" data-n="${v}" aria-pressed="${v === p.n}">${v}</button>`).join('')}</div>${q('n', 'Numero di sub')}`; }
+  if (st === 'palco') { title = 'Quanto è grande il palco?'; body = q('stageW', 'Larghezza') + q('stageD', 'Profondità'); }
+  if (st === 'posto') { title = 'Dove vanno i sub?'; body = `${seg('wplace', p.place, [['davanti', 'Davanti'], ['sotto', 'Sotto il palco'], ['lati', 'Ai lati']], 'Posizione')}${q('depth', DEPTH[p.place][0], DEPTH[p.place][1])}`; }
+  if (st === 'pubblico') { title = 'Quanto è grande l\'area del pubblico?'; body = q('audW', 'Larghezza') + q('audD', 'Profondità'); }
+  if (st === 'taglio') { title = 'A che frequenza tagli i sub?'; next = 'Mostra la disposizione'; body = `<div class="quick">${[80, 90, 100, 120].map(v => `<button type="button" data-f="${v}" aria-pressed="${v === p.fc}">${v} Hz</button>`).join('')}</div>${q('fc', 'Altro valore')}`; }
+  $('#wz').innerHTML = `<div class="wtop"><button type="button" class="ic" id="wback" aria-label="Indietro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5.500 8 12l6.500 6.500"/></svg></button><div class="prog" role="progressbar" aria-valuemin="1" aria-valuemax="${STEPS.length}" aria-valuenow="${i + 1}" aria-label="Passo ${i + 1} di ${STEPS.length}">${STEPS.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div><button type="button" class="ic" id="wx" aria-label="Esci"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.500 6.500 11 11M17.500 6.500l-11 11"/></svg></button></div><h1 tabindex="-1">${title}</h1><div class="wb">${body}</div><div class="wn"><button type="button" class="go" id="wnext" ${st === 'model' && !p.model ? 'disabled' : ''}>${next}</button></div>`;
+  if (!show) show = scene($('#scene')); show(st, p); const el = $('#wz');
+  const sync = () => { $$('[data-n]', el).forEach(b => b.setAttribute('aria-pressed', +b.dataset.n === p.n)); $$('[data-f]', el).forEach(b => b.setAttribute('aria-pressed', +b.dataset.f === p.fc)); };
+  bindFields(el, WF, k => p[k], (k, v) => { p[k] = v; sync(); keep(); }); $('#wnext').onclick = st === 'taglio' ? fin : go; $('#wback').onclick = () => { location.hash = i ? `#nuovo-${i}` : '#home'; }; $('#wx').onclick = () => { draft = null; store.set('draft', null); location.hash = '#home'; }; el.parentNode.dataset.step = st;
+  $$('[data-m]', el).forEach(b => b.onclick = () => { p.model = b.dataset.m; keep(); if (p.model === 'generico') { renderStep(i); $('.num', el).scrollIntoView({ block: 'center' }); return; } $$('[data-m]', el).forEach(x => x.setAttribute('aria-pressed', x === b)); $('#wnext').disabled = false; setTimeout(go, 480); });
+  $$('[data-n]', el).forEach(b => b.onclick = () => { p.n = +b.dataset.n; $('.num', el).show(); sync(); keep(); }); $$('[data-f]', el).forEach(b => b.onclick = () => { p.fc = +b.dataset.f; $('.num', el).show(); sync(); keep(); });
+  $$('[data-seg=wplace] button', el).forEach(b => b.onclick = () => { p.place = b.dataset.v; keep(); renderStep(i); $(`[data-seg=wplace] [data-v=${p.place}]`, el).focus({ preventScroll: true }); });
+}
+$('#new').onclick = () => { draft = blankDraft(); store.set('draft', draft); location.hash = '#nuovo-1'; };
 $('#info').onclick = () => dialog('Guida e metodo', `<h3>Disposizione</h3><p>Inserisci sub, palco, posizione, pubblico e taglio. L'app disegna la disposizione consigliata.</p><ul class="plain"><li><b>Copertura</b>Mappa di dove il suono è più forte o più debole, una frequenza alla volta.</li><li><b>Alternative</b>Altre disposizioni possibili, ognuna con il motivo per cui potresti preferirla.</li><li><b>Cosa impostare</b>Delay e polarità. I sub con la stessa lettera hanno la stessa impostazione.</li><li><b>Come rende</b>Uniformità lungo il pubblico, livello in platea e livello sul palco.</li><li><b>Ritocca le misure</b>Cambi passo, distanza o angolo e i valori si aggiornano.</li><li><b>Condividi</b>Scheda con disegno e misure per chi monta.</li></ul><h3>Calcoli</h3><ul class="plain">${Object.entries(TOOLS).map(([k, t]) => `<li><b>${t}</b>${HELP[k]}</li>`).join('')}</ul><h3>Come calcola</h3><p>Ogni sub è trattato come una sorgente puntiforme che emette in tutte le direzioni, all'aperto e senza ostacoli. Il livello in un punto è la somma delle onde di tutti i sub. La velocità del suono è quella a 20 °C.</p><h3>Cosa va misurato</h3><p>Le distanze sono geometria. Delay, livelli e frequenze di cancellazione sono teorici e vanno confermati sul posto. Pareti, palco, fase del preset e allineamento con il main non sono nel modello.</p><h3>Come sceglie la consigliata</h3><p>Pesa insieme quattro cose: uniformità, spinta in platea, silenzio sul palco e semplicità di montaggio (delay diversi, spazio occupato, posa in curva). I pesi cambiano con la situazione: un pubblico largo rispetto al palco alza l'uniformità, uno profondo o pochi sub la spinta, i sub sotto il palco il silenzio.</p><p>Un punto debole pesa più di un punto forte. Se due proposte si equivalgono vince la più semplice. Con le file a meno di 1 m una proposta non viene consigliata, se ce n'è un'altra possibile. I pesi sono una scelta di progetto, non una misura.</p><h3>Verifica delle formule</h3><p>Ogni versione viene confrontata con due simulazioni separate, la somma degli impulsi nel tempo e l'equazione delle onde in tre dimensioni.</p><h3>Schede tecniche</h3><ul class="plain">${MODELS.filter(m => !m.generic).map(m => `<li><a href="${m.url}" target="_blank" rel="noopener">${m.brand} ${m.name}</a>${m.band}. ${m.spl}.</li>`).join('')}</ul><p class="note">Quartonda non è affiliata ai marchi citati. Carattere Host Grotesk, licenza SIL OFL.</p>`);
-$('#theme').onclick = () => { mode = mode === 'scuro' ? 'chiaro' : 'scuro'; store.set('mode', mode); applyLook(); paintAll(); };
+$('#theme').onclick = () => { mode = mode === 'scuro' ? 'chiaro' : 'scuro'; store.set('mode', mode); applyLook(); if (cur && shown) paintAll(); else renderCalc(); renderHome(); };
 
 /* ---------- calcoli rapidi ---------- */
 const C20 = E.soundSpeed(20), QD = { tool: 'righe', mode: 'grad', from: 'd', d: 1.4, ms: 4.08, f: 61, fc: 90, n: 6, s: 1.5, arc: 'el', by: 'ang', ang: 60, R: 6, sf: 100, wl: 80, dist: 10, tms: 29, temp: 20 }, Q = { ...QD, ...store.get('calc', {}) };
@@ -238,18 +280,21 @@ function chart(r, ef) {
 
 
 /* ---------- navigazione ---------- */
+function save0() { const t = cur?.t; save(); if (cur) cur.t = t; store.set('projects', projects); }
 function route() {
-  const m = location.hash.match(/^#([a-z]+)(?:-(.+))?$/); let v = m?.[1] || 'disposizione';
-  if (v === 'apri') { try { const o = JSON.parse(unb64(m[2])), x = fresh(); x.p = sanitize(o.p); x.sel = cleanSel(o.s); projects.push(x); cur = x; opened(); toast('Progetto aperto e salvato'); } catch { toast('Il link del progetto non è leggibile. Fattelo rimandare.'); } history.replaceState(null, '', '#disposizione'); v = 'disposizione'; }
-  if (v !== 'calcoli') v = 'disposizione'; if (document.body.dataset.view !== v) scrollTo(0, 0); document.body.dataset.view = v; $$('.tabs a').forEach(a => a.dataset.tab === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); if (v === 'disposizione') paintVisual();
+  const m = location.hash.match(/^#([a-z]+)(?:-(.+))?$/); let v = m?.[1] || 'home';
+  if (v === 'apri') { history.replaceState(null, '', '#home'); try { const o = JSON.parse(unb64(m[2])), x = fresh(o.p); x.sel = cleanSel(o.s); projects.push(x); cur = x; opened(); toast('Progetto aperto e salvato'); return; } catch { toast('Il link del progetto non è leggibile. Fattelo rimandare.'); v = 'home'; } }
+  if (!['home', 'nuovo', 'disposizione', 'calcoli'].includes(v) || (v === 'disposizione' && !cur)) v = 'home';
+  if (D.open) D.close(); const was = document.body.dataset.view; document.body.dataset.view = v; $$('.tabs a').forEach(a => a.dataset.tab === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); if (was !== v || v === 'nuovo') scrollTo(0, 0);
+  if (v === 'home') { renderHome(); sea.start(); } else sea.stop(); if (v === 'nuovo') { renderStep((parseInt(m?.[2]) || 1) - 1); $('#wz h1').focus({ preventScroll: true }); } if (v === 'disposizione') { if (!res) compute(); paintVisual(); }
 }
-addEventListener('hashchange', route); let rs, rw = innerWidth; addEventListener('resize', () => { if (innerWidth === rw) return; rw = innerWidth; clearTimeout(rs); rs = setTimeout(paintVisual, 120); });
+addEventListener('hashchange', route); let rs, rw = innerWidth; addEventListener('resize', () => { if (innerWidth === rw) return; rw = innerWidth; clearTimeout(rs); rs = setTimeout(() => { paintVisual(); if (document.body.dataset.view === 'home') sea.start(); }, 120); });
 let tx = null; $('#plan').addEventListener('touchstart', e => { tx = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true }); $('#plan').addEventListener('touchend', e => { if (!tx) return; const dx = e.changedTouches[0].clientX - tx[0], dy = e.changedTouches[0].clientY - tx[1]; tx = null; if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) step(dx < 0 ? 1 : -1); }, { passive: true });
-applyLook(); renderAsk(); renderCalc(); route(); compute();
+applyLook(); if (cur) renderAsk(); renderCalc(); save0(); route();
 
 // Nella versione di prova un aggiornamento ricarica la pagina: i dati inseriti vengono ripresi.
 const hot = EMBED && globalThis.claude?.hot;
-if (hot) { hot.snapshot?.(() => ({ projects, current: cur.id, mode, calc: Q, hash: location.hash })); hot.ready?.(d => { const l = load(d?.projects); if (!l.length) return; projects = l; cur = projects.find(x => x.id === d.current) || projects[0]; if (Object.hasOwn(THEMES, d.mode || '')) mode = d.mode; for (const k in Q) if (typeof d.calc?.[k] === typeof Q[k]) Q[k] = d.calc[k]; applyLook(); renderAsk(); renderCalc(); if (d.hash === '#calcoli') location.hash = d.hash; compute(); }); }
+if (hot) { hot.snapshot?.(() => ({ projects, current: cur?.id, draft, mode, calc: Q, hash: location.hash })); hot.ready?.(d => { if (!d) return; const l = load(d.projects); if (l.length) projects = l; cur = projects.find(x => x.id === d.current) || cur; if (d.draft) store.set('draft', draft = d.draft); if (Object.hasOwn(THEMES, d.mode || '')) mode = d.mode; for (const k in Q) if (typeof d.calc?.[k] === typeof Q[k]) Q[k] = d.calc[k]; applyLook(); if (cur) renderAsk(); renderCalc(); save0(); if (/^#[a-z]+(-\d)?$/.test(d.hash || '') && d.hash !== location.hash) location.hash = d.hash; else route(); }); }
 
 /* ---------- offline e aggiornamenti ---------- */
 if (!EMBED && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) { let reload = false; navigator.serviceWorker.register('sw.js').then(r => { const ask = w => toast('Nuova versione pronta', 'Aggiorna', () => { reload = true; w.postMessage('skip'); }); if (r.waiting && navigator.serviceWorker.controller) ask(r.waiting); r.onupdatefound = () => { const w = r.installing; w.onstatechange = () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ask(w); }; }; }).catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (reload) location.reload(); }); }
