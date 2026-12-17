@@ -1,7 +1,7 @@
 // Esporta configurazioni e livelli calcolati dal motore, per il confronto con le simulazioni esterne.
 import { advise, DEFAULTS, level, twoRows, physicalArc, electronicArc, centers, maxSpacing } from '../js/engine.js';
 import { modelById } from '../js/models.js';
-const cases = [{}, { prio: ['stage', 'uni', 'push'], off: 0.12 }, { n: 4, place: 'sotto', depth: 3 }, { n: 8, place: 'lati', fc: 110, temp: 5, depth: 4 },
+const cases = [{}, { off: 0.12 }, { n: 4, place: 'sotto', depth: 3 }, { n: 8, place: 'lati', fc: 110, temp: 5, depth: 4 },
   { n: 8, model: 'sb18', fc: 100, temp: 33 }, { n: 12, model: 'ks28', stageW: 20, depth: 4, audW: 40 }, { n: 6, model: 'vsub' }];
 const out = { configs: [], rows: [], arcs: [] };
 for (const o of cases) { const p = { ...DEFAULTS, ...o }, r = advise(p, modelById(p.model));

@@ -1,6 +1,6 @@
 # Quartonda
 
-App web installabile per i subwoofer degli eventi live. Disegna subito la configurazione consigliata per sub, palco e spazio a disposizione, con le alternative in ordine di priorità, e raccoglie i calcoli rapidi da palco. Funziona senza rete.
+App web installabile per i subwoofer degli eventi live. Disegna subito la configurazione consigliata per sub, palco e spazio a disposizione, scelta come miglior compromesso per la situazione, con le alternative, e raccoglie i calcoli rapidi da palco. Funziona senza rete.
 
 **https://fedeluzzardi.github.io/quartonda/**
 

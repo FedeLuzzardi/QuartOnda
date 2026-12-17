@@ -1,6 +1,6 @@
 import * as E from './engine.js';
 import { MODELS, modelById } from './models.js';
-import { num, sign, why, prosCons, warnings, measureSteps, textSheet, where, rating } from './advice.js';
+import { num, sign, why, headline, highlights, prosCons, warnings, measureSteps, textSheet, where, rating } from './advice.js';
 import { drawHero, thumb, drawMap, mapView, drawSono, setFont } from './draw.js';
 import { THEMES, groupColor, bands } from './styles.js';
 import { sheetCanvas, toBlob, toPdf } from './sheet.js';
@@ -30,7 +30,7 @@ const F = {
 const clean = (k, v, d) => { const [, lo, hi, , dec] = F[k]; v = typeof v === 'string' ? parseFloat(v.replace(',', '.')) : v; return Number.isFinite(v) ? +Math.min(hi, Math.max(lo, v)).toFixed(dec) : d; };
 function sanitize(o = {}) {
   const p = { ...E.DEFAULTS }; for (const k in F) p[k] = clean(k, o[k] ?? p[k], p[k]); p.name = String(o.name || '').slice(0, 60); p.model = MODELS.some(m => m.id === o.model) ? o.model : p.model;
-  p.place = ['davanti', 'sotto', 'lati'].includes(o.place) ? o.place : 'davanti'; p.prio = Array.isArray(o.prio) && [...o.prio].sort().join() === 'push,stage,uni' ? [...o.prio] : [...E.DEFAULTS.prio]; return p;
+  p.place = ['davanti', 'sotto', 'lati'].includes(o.place) ? o.place : 'davanti'; return p;
 }
 const cleanSel = s => s && Object.hasOwn(E.TYPES, s.type) ? { type: s.type, params: s.params && typeof s.params === 'object' ? { s: +s.params.s || 1.5, g: +s.params.g || 1.5, ang: Math.max(0, Math.min(150, +s.params.ang || 0)), rows: [2, 3, 4].includes(s.params.rows) ? s.params.rows : 2 } : null } : null;
 
@@ -38,7 +38,7 @@ const cleanSel = s => s && Object.hasOwn(E.TYPES, s.type) ? { type: s.type, para
 const load = a => (Array.isArray(a) ? a : []).filter(x => x && x.id).map(x => ({ id: String(x.id), p: sanitize(x.p), sel: cleanSel(x.sel), t: +x.t || 0 }));
 let projects = load(store.get('projects', [])); const fresh = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), p: sanitize(), sel: null, t: Date.now() });
 let cur = projects.find(x => x.id === store.get('current', '')) || projects[0]; if (!cur) { cur = fresh(); projects.push(cur); }
-let res = null, shown = null, ctx = null, freq = 63, view = 'posa', cov = 'map', pick = null, openMore = new Set();
+let res = null, shown = null, ctx = null, freq = 63, view = 'posa', cov = 'map', pick = null, all = false, openMore = new Set();
 const save = () => { cur.t = Date.now(); store.set('projects', projects); store.set('current', cur.id); };
 let tt; function toast(msg, act, fn) { const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${act ? `<button type="button">${esc(act)}</button>` : ''}`; t.classList.add('on'); if (act) $('button', t).onclick = () => { t.classList.remove('on'); fn(); }; clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), act ? 7000 : 3200); }
 
@@ -66,14 +66,12 @@ D.addEventListener('close', () => { onClose?.(); onClose = null; }); D.onclick =
 /* ---------- dati richiesti ---------- */
 const PLACE = { davanti: 'Davanti al palco', sotto: 'Sotto il palco', lati: 'Ai lati, sotto il PA' };
 const DEPTH = { davanti: ['Spazio davanti al palco', 'Dal bordo del palco alle transenne'], sotto: ['Spazio sotto il palco', 'Quanto puoi entrare in profondità'], lati: ['Spazio ai lati del palco', 'Quanto puoi andare indietro dal filo palco'] };
-const PRIO = { uni: 'Uniformità', push: 'Spinta davanti', stage: 'Silenzio sul palco' };
 function renderAsk() {
   const p = cur.p, m = modelById(p.model), w = v => num(v, v % 1 ? 1 : 0);
   $('#ask').innerHTML = [['sub', 'Subwoofer', `${p.n} × ${m.generic ? 'generico' : m.name}`], ['palco', 'Palco', `${w(p.stageW)} × ${w(p.stageD)} m`], ['posto', 'Posizione', { davanti: 'Davanti', sotto: 'Sotto', lati: 'Ai lati' }[p.place]], ['pubblico', 'Pubblico', `${w(p.audW)} × ${w(p.audD)} m`], ['taglio', 'Taglio', `${p.fc} Hz`]].map(([id, l, v]) => `<button type="button" data-ask="${id}"><span>${l}</span><b>${esc(v)}</b></button>`).join('');
   $$('[data-ask]').forEach(b => b.onclick = () => ASK[b.dataset.ask]());
-  $('#prio').innerHTML = `<h2>Cosa conta di più</h2>${seg('prio', p.prio[0], Object.entries(PRIO), 'Priorità')}`; $$('#prio button').forEach(b => b.onclick = () => { const k = b.dataset.v; p.prio = [k, ...E.DEFAULTS.prio.filter(x => x !== k)]; cur.sel = null; changed(); renderAsk(); $(`#prio [data-v=${k}]`).focus({ preventScroll: true }); });
 }
-const set = (k, v) => { cur.p[k] = v; if (cur.sel) cur.sel.params = null; changed(); renderAsk(); };
+const set = (k, v) => { cur.p[k] = v; cur.sel = null; all = false; changed(); renderAsk(); };
 /** Disegno che mostra quale misura si sta cambiando. */
 function siteSvg(hi) {
   const p = cur.p, W = 320, H = 196, S = Math.min(150 / p.stageW, 70 / p.stageD, 60 / Math.max(p.depth, 2)), sw = p.stageW * S, sd = p.stageD * S, dp = Math.max(p.depth * S, 9), x = (W - sw) / 2, y = 22, yb = y + sd;
@@ -110,17 +108,19 @@ function got(r) { res = r; ctx = r.ctx; document.body.classList.remove('busy'); 
 function select() {
   if (!res) return; const ok = res.ok; document.body.classList.toggle('none', !ok.length);
   if (!ok.length) { shown = null; $('#badge').textContent = 'Nessuna configurazione'; $('#title').textContent = 'Non ci sta'; $('#alts').innerHTML = ''; $('#more').innerHTML = `<div class="empty"><p>Con questi spazi nessuna disposizione è possibile. Il motivo più comune:</p><p><b>${esc(res.out[0]?.why || '')}</b></p><p>Riduci i sub o aumenta lo spazio.</p></div>`; $('#vt').innerHTML = ''; $('#cover').hidden = true; return; }
-  const base = ok.find(k => k.type === cur.sel?.type) || ok[0]; shown = base; if (cur.sel?.params && base.type === cur.sel.type) { const r = E.rebuild(base.type, cur.sel.params, cur.p, modelById(cur.p.model)); if (r.boxes) shown = r; }
+  const base = ok.find(k => k.type === cur.sel?.type) || ok[0]; shown = base; tops = highlights(ok, ctx); if (!tops.some(([k]) => k.type === base.type)) all = true; if (cur.sel?.params && base.type === cur.sel.type) { const r = E.rebuild(base.type, cur.sel.params, cur.p, modelById(cur.p.model)); if (r.boxes) shown = r; }
   paintAll();
 }
-const idx = () => res.ok.findIndex(k => k.type === shown.type);
+let tops = []; const visible = () => all ? [...tops, ...res.ok.filter(k => !tops.some(([x]) => x === k)).map(k => [k, `Uniformità ${rating('uni', k.metrics.spread).toLowerCase()}`])] : tops;
+const idx = () => visible().findIndex(([k]) => k.type === shown.type);
 function choose(t) { cur.sel = { type: t, params: null }; pick = null; save(); select(); }
-function step(d) { if (!shown) return; const n = res.ok.length; choose(res.ok[(idx() + d + n) % n].type); $('#alts [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }
+function step(d) { if (!shown) return; const v = visible(), n = v.length; choose(v[(idx() + d + n) % n][0].type); $('#alts [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }
 $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
 function paintAll() { if (shown) { renderHead(); renderAlts(); renderMore(); paintVisual(); } renderCalc(); }
-function renderHead() { const i = idx(); $('#badge').textContent = i === 0 ? `Consigliata, 1 di ${res.ok.length}` : `${i + 1} di ${res.ok.length}`; $('#badge').classList.toggle('first', i === 0); $('#title').textContent = shown.name; $('#vt').innerHTML = seg('view', view, [['posa', 'Disposizione'], ['cover', 'Copertura']], 'Vista'); $$('#vt button').forEach(b => b.onclick = () => { view = b.dataset.v; renderHead(); paintVisual(); $(`#vt [data-v=${view}]`).focus({ preventScroll: true }); }); }
+function renderHead() { const i = idx(); const v = visible(); $('#badge').textContent = v[i][1]; $('#line').textContent = headline(shown, res.ok, ctx); for (const b of ['#prev', '#next']) $(b).hidden = v.length < 2; $('#badge').classList.toggle('first', i === 0); $('#title').textContent = shown.name; $('#vt').innerHTML = seg('view', view, [['posa', 'Disposizione'], ['cover', 'Copertura']], 'Vista'); $$('#vt button').forEach(b => b.onclick = () => { view = b.dataset.v; renderHead(); paintVisual(); $(`#vt [data-v=${view}]`).focus({ preventScroll: true }); }); }
 function renderAlts() {
-  const t = T(), x = $('#alts').scrollLeft; $('#alts').innerHTML = res.ok.map((k, i) => `<button type="button" data-t="${k.type}" aria-pressed="${k.type === shown.type}">${thumb(k, ctx, t)}<span><b>${k.name}</b><small>${i === 0 ? 'Consigliata' : k.metrics.stage >= 7 && !ctx.m.cardioid ? 'Palco più silenzioso' : `Uniformità ${rating('uni', k.metrics.spread).toLowerCase()}`}</small></span></button>`).join('') + (res.out.length ? `<button type="button" class="no" id="outs"><span><b>${res.out.length} non possibili</b><small>Vedi perché</small></span></button>` : '');
+  const t = T(), x = $('#alts').scrollLeft; $('#alts').innerHTML = visible().map(([k, l]) => `<button type="button" data-t="${k.type}" aria-pressed="${k.type === shown.type}">${thumb(k, ctx, t)}<span><b>${k.name}</b><small>${l}</small></span></button>`).join('') + (all || tops.length < res.ok.length ? `<button type="button" class="no" id="allb"><span><b>${all ? 'Mostra meno' : 'Vedi tutte'}</b><small>${all ? 'Solo le principali' : `Altre ${res.ok.length - tops.length} possibili`}</small></span></button>` : '') + (all && res.out.length ? `<button type="button" class="no" id="outs"><span><b>${res.out.length} non possibili</b><small>Vedi perché</small></span></button>` : '');
+  if ($('#allb')) $('#allb').onclick = () => { all = !all; if (!all && !tops.some(([k]) => k.type === shown.type)) return choose(res.ok[0].type); renderHead(); renderAlts(); $('#allb')?.focus({ preventScroll: true }); };
   $('#alts').scrollLeft = x; $$('#alts [data-t]').forEach(b => b.onclick = () => { const t = b.dataset.t; choose(t); $(`#alts [data-t=${t}]`).focus({ preventScroll: true }); }); if ($('#outs')) $('#outs').onclick = () => dialog('Non possibili qui', `<ul class="plain">${res.out.map(k => `<li><b>${k.name}</b>${esc(k.why)}</li>`).join('')}</ul>`);
 }
 function paintVisual() {
@@ -145,7 +145,7 @@ function moreHtml() {
   return `<div class="set"><h2>Cosa impostare</h2><ul class="groups">${k.groups.map(gcard).join('')}</ul><p class="note">${plain ? 'Nessun delay tra i sub e stessa polarità per tutti. ' : ''}Valori di partenza, da confermare con la misura.</p></div>
   <div class="rates"><h2>Come rende</h2>${rate.map(([, n, r, u, d]) => `<div class="rate"><span>${n}</span><b>${r}</b><i><u style="width:${Math.max(3, u * 100)}%"></u></i><small>${d}</small></div>`).join('')}</div>
   <div class="warn" ${w.length ? '' : 'hidden'}><h2>Attenzione</h2><ul>${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
-  <div class="det">${more('why', 'Perché questa', `<p>${esc(why(k, res.ok, ctx))}</p><ul class="pc"><li class="h">A favore</li>${pc.pro.map(x => `<li>${esc(x)}</li>`).join('')}<li class="h">Contro</li>${pc.con.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`)}
+  <div class="det">${more('why', k.type === res.ok[0].type ? 'Perché questa' : 'Cosa cambia rispetto alla consigliata', `<p>${esc(why(k, res.ok, ctx))}</p><ul class="pc"><li class="h">A favore</li>${pc.pro.map(x => `<li>${esc(x)}</li>`).join('')}<li class="h">Contro</li>${pc.con.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`)}
   ${ctl.length ? more('adj', 'Ritocca le misure', `${ctl.map(c => field('d', c, DF[c], k[c])).join('')}<p class="err" id="dmsg" hidden></p>${cur.sel?.params ? '<button type="button" class="link" id="reset">Torna ai valori consigliati</button>' : ''}`) : ''}
   ${more('pos', 'Posizione di ogni sub', `<table><thead><tr><th>Sub</th><th>Dal centro</th><th>Dal filo palco</th></tr></thead><tbody>${k.boxes.map(b => `<tr><td><b>${b.id}</b> ${k.groups[b.grp].name}</td><td>${side(b)}</td><td>${num(Math.abs(b.y), 2)} m${b.y < -.005 ? ' dentro' : b.y > .005 ? ' fuori' : ''}${Math.abs(b.ang) > .05 ? `<small>ruotato di ${num(Math.abs(b.ang), 1)}°</small>` : b.rev ? '<small>girato</small>' : ''}</td></tr>`).join('')}</tbody></table><p class="note">Al centro della griglia. Sinistra e destra viste dalla regia, numeri da sinistra partendo dalla fila davanti.</p>`)}
   ${more('mis', 'Come confermare con la misura', `<ol>${measureSteps(k).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`)}</div>`;
@@ -186,7 +186,7 @@ $('#openProjects').onclick = () => {
   $('#pname').oninput = e => { cur.p.name = e.target.value.slice(0, 60); save(); const b = $('[aria-current] b', D); if (b) b.textContent = cur.p.name || 'Senza nome'; }; $('#pnew').onclick = () => { cur = fresh(); projects.push(cur); opened(); toast('Nuovo progetto'); }; $('#pdup').onclick = () => { const x = { ...structuredClone(cur), id: fresh().id }; x.p.name = `${cur.p.name || 'Progetto'} copia`.slice(0, 60); projects.push(x); cur = x; opened(); toast('Progetto duplicato'); };
   $$('[data-o]', D).forEach(b => b.onclick = () => { cur = projects.find(x => x.id === b.dataset.o); opened(); }); $$('[data-x]', D).forEach(b => b.onclick = () => { const i = projects.findIndex(x => x.id === b.dataset.x), [x] = projects.splice(i, 1), was = x === cur; if (was) { cur = projects[0] || fresh(); if (!projects.length) projects.push(cur); } opened(); toast('Progetto eliminato', 'Annulla', () => { projects.push(x); if (was) cur = x; opened(); }); });
 };
-$('#info').onclick = () => dialog('Metodo e fonti', `<h3>Come calcola</h3><p>Ogni sub è trattato come una sorgente puntiforme che emette in tutte le direzioni, all'aperto e senza ostacoli. Il livello in un punto è la somma delle onde di tutti i sub. La velocità del suono è quella a 20 °C.</p><h3>Cosa va misurato</h3><p>Le distanze sono geometria. Delay, livelli e frequenze di cancellazione sono teorici e vanno confermati sul posto. Pareti, palco, fase del preset e allineamento con il main non sono nel modello.</p><h3>Come nasce l'ordine</h3><p>Uniformità, spinta e silenzio sul palco ricevono un voto da 0 a 100. La priorità che scegli pesa il 60 per cento, le altre due il 27 e il 13.</p><h3>Verifica delle formule</h3><p>Ogni versione viene confrontata con due simulazioni separate, la somma degli impulsi nel tempo e l'equazione delle onde in tre dimensioni.</p><h3>Schede tecniche</h3><ul class="plain">${MODELS.filter(m => !m.generic).map(m => `<li><a href="${m.url}" target="_blank" rel="noopener">${m.brand} ${m.name}</a>${m.band}. ${m.spl}.</li>`).join('')}</ul><p class="note">Quartonda non è affiliata ai marchi citati. Carattere Host Grotesk, licenza SIL OFL.</p>`);
+$('#info').onclick = () => dialog('Metodo e fonti', `<h3>Come calcola</h3><p>Ogni sub è trattato come una sorgente puntiforme che emette in tutte le direzioni, all'aperto e senza ostacoli. Il livello in un punto è la somma delle onde di tutti i sub. La velocità del suono è quella a 20 °C.</p><h3>Cosa va misurato</h3><p>Le distanze sono geometria. Delay, livelli e frequenze di cancellazione sono teorici e vanno confermati sul posto. Pareti, palco, fase del preset e allineamento con il main non sono nel modello.</p><h3>Come sceglie la consigliata</h3><p>Pesa insieme quattro cose: uniformità, spinta in platea, silenzio sul palco e semplicità di montaggio (delay diversi, spazio occupato, posa in curva). I pesi cambiano con la situazione: un pubblico largo rispetto al palco alza l'uniformità, uno profondo o pochi sub la spinta, i sub sotto il palco il silenzio.</p><p>Un punto debole pesa più di un punto forte. Se due proposte si equivalgono vince la più semplice. Con le file a meno di 1 m una proposta non viene consigliata, se ce n'è un'altra possibile. I pesi sono una scelta di progetto, non una misura.</p><h3>Verifica delle formule</h3><p>Ogni versione viene confrontata con due simulazioni separate, la somma degli impulsi nel tempo e l'equazione delle onde in tre dimensioni.</p><h3>Schede tecniche</h3><ul class="plain">${MODELS.filter(m => !m.generic).map(m => `<li><a href="${m.url}" target="_blank" rel="noopener">${m.brand} ${m.name}</a>${m.band}. ${m.spl}.</li>`).join('')}</ul><p class="note">Quartonda non è affiliata ai marchi citati. Carattere Host Grotesk, licenza SIL OFL.</p>`);
 $('#theme').onclick = () => { mode = mode === 'scuro' ? 'chiaro' : 'scuro'; store.set('mode', mode); applyLook(); paintAll(); };
 
 /* ---------- calcoli rapidi ---------- */

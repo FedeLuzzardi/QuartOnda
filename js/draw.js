@@ -90,7 +90,7 @@ const NS = 'http://www.w3.org/2000/svg', el = (t, a = {}, p) => { const e = docu
 /** Inquadratura: abbastanza stretta da leggere i sub, abbastanza larga da capire dove sono. */
 export function frame(W, H, k, ctx) {
   const b = planBounds(k, ctx), { m, p } = ctx, half = Math.max(...k.boxes.map(s => Math.abs(s.x))) + m.w / 2, top = Math.min(b.top, 0), bot = Math.max(b.bot, 0);
-  const S = Math.min((W - 108) / (2 * half), (H - 178) / Math.max(bot - top, .8), 92); return { S, half, X: x => W / 2 + x * S, Y: y => 52 + ((H - 178) - (bot - top) * S) / 2 + (y - top) * S, top, bot };
+  const S = Math.min((W - 128) / (2 * half), (H - 178) / Math.max(bot - top, .8), 92); return { S, half, X: x => W / 2 + x * S, Y: y => 52 + ((H - 178) - (bot - top) * S) / 2 + (y - top) * S, top, bot };
 }
 /** Disegna o aggiorna l'SVG. I sub già presenti si spostano, così si vede cosa cambia tra due proposte. */
 export function drawHero(svg, W, H, k, ctx, T) {

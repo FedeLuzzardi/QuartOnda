@@ -36,8 +36,13 @@ test('cardioide: dietro cancella, davanti somma', () => {
   const f = P.find(q => q.a === 0).db, b = P.find(q => q.a === 180).db; assert.ok(f - b > 35, `${f - b}`);
   assert.ok(k.boxes.filter(b => b.row === 1).every(b => b.pol === -1 && b.ms > 0)); assert.ok(k.metrics.stage > 8);
 });
-test('la priorità cambia l\'ordine e il cardioide vince sul palco', () => {
-  const a = go({ prio: ['stage', 'uni', 'push'] }); assert.ok(/grad|rev/i.test(a.ok[0].type)); assert.ok(a.ok.every((x, i) => !i || a.ok[i - 1].score >= x.score));
+test('la consigliata: nessuna alternativa migliore in tutto, mai file sotto 1 m se evitabile, a parità vince la più semplice', () => {
+  for (const model of ['dbs182', 'sb18', 'flysub15', 'vsub']) for (const n of [2, 4, 6, 8, 12]) for (const place of ['davanti', 'sotto', 'lati']) for (const depth of [1, 1.5, 2.5, 4]) for (const [audW, audD] of [[12, 40], [20, 25], [40, 20]]) {
+    const r = go({ model, n, place, depth, audW, audD, stageW: 14 }); if (!r.ok.length) continue; const b = r.ok[0], w = E.weights(r.ctx);
+    near(Object.values(w).reduce((x, y) => x + y), 1, 1e-9); if (r.ok.some(k => !E.tightRows(k))) assert.ok(!E.tightRows(b), `${b.name} ${b.g}`);
+    for (const k of r.ok.slice(1)) { assert.ok(!(k.metrics.spread < b.metrics.spread - .05 && k.metrics.push > b.metrics.push + .05 && k.metrics.stage > b.metrics.stage + .05 && k.u.ease > b.u.ease + .01 && !E.tightRows(k)), `${k.name} batte ${b.name} in tutto`);
+      if (!E.tightRows(k) && k.score > b.score) { assert.ok(k.score - b.score <= 2); assert.ok(b.u.ease >= k.u.ease - 1e-9); } } }
 });
+test('i pesi seguono la situazione', () => { const w = o => E.weights(E.context({ ...E.DEFAULTS, ...o }, modelById('dbs182'))); assert.ok(w({ audW: 40 }).uni > w({ audW: 12 }).uni); assert.ok(w({ audD: 50 }).push > w({ audD: 15 }).push); assert.ok(w({ place: 'sotto' }).stage > w({}).stage); });
 test('modifica manuale', () => { const p = { ...E.DEFAULTS }, m = modelById('dbs182'); const k = E.rebuild('grad', { s: 1.5, g: 1.2 }, p, m); near(k.boxes[5].ms, 3.5, .01); assert.ok(E.rebuild('grad', { s: 1.5, g: .5 }, p, m).why); });
 test('archivio: ogni modello reale ha fonte e misure', () => MODELS.filter(m => !m.generic).forEach(m => { assert.ok(m.url && m.w && m.h && m.d && m.kg, m.id); }));

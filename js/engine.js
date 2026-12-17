@@ -237,11 +237,43 @@ export function evaluate(cfg, ctx, fine = false) {
   const n = F.length; return { spread: spread / (n * ny), push: (aud - rf) / n, stage: (aud - st - rf + rs) / n };
 }
 const clamp = v => Math.max(0, Math.min(1, v));
-export const WEIGHTS = [0.6, 0.27, 0.13];
-/** Punteggio 0-100. Le scale sono scelte di progetto dichiarate, non grandezze fisiche. */
-export function score(mt, ctx) {
-  const u = { uni: clamp(1 - mt.spread / 6), push: clamp(1 - (20 * Math.log10(ctx.p.n) - mt.push) / 12), stage: ctx.m.cardioid ? 0.5 : clamp(mt.stage / 20) };
-  return { u, total: 100 * ctx.p.prio.reduce((a, k, i) => a + WEIGHTS[i] * u[k], 0) };
+
+/**
+ * Quanto conta ogni aspetto in questa situazione. La somma fa 1. Sono scelte di progetto, non grandezze fisiche:
+ * pubblico largo rispetto al palco -> più uniformità; pubblico profondo o pochi sub -> più spinta; sub sotto il palco -> più silenzio.
+ */
+export function weights(ctx) {
+  const { p, m } = ctx, w = {
+    uni: .36 + .12 * clamp((p.audW / p.stageW - 1) / 1.5),
+    push: .20 + .10 * clamp((p.audD - 15) / 35) + .05 * clamp((6 - p.n) / 4),
+    stage: m.cardioid ? 0 : .18 + (p.place === 'sotto' ? .06 : 0),
+    ease: .18
+  }, t = w.uni + w.push + w.stage + w.ease;
+  for (const k in w) w[k] /= t; return w;
+}
+/** File più vicine di 1 m: la proposta resta disponibile, ma non viene consigliata se c'è un'alternativa. */
+export const tightRows = k => usesGap(k.type) && k.g < ROW_MIN - 1e-6;
+/** Semplicità di montaggio, da 0 a 1: delay diversi, spazio occupato, posa in curva, file troppo vicine. */
+export function ease(k, ctx) {
+  const delays = new Set(k.groups.map(g => g.ms)).size, full = k.need / ctx.p.depth; let e = 1 - .07 * (delays - 1);
+  if (k.rows > 1) e -= .05 * (k.rows - 1); if (full > .9) e -= .10; if (k.type === 'arcPhys') e -= .22; if (/rev/i.test(k.type)) e -= .05; if (tightRows(k)) e -= .25;
+  return Math.max(.2, e);
+}
+/**
+ * Punteggio complessivo 0-100. Media geometrica pesata: un punto debole pesa più di quanto lo compensi un punto forte,
+ * quindi in cima va il compromesso migliore e non chi eccelle in una cosa sola.
+ */
+export function score(mt, ctx, k) {
+  const u = { uni: clamp(1 - (mt.spread - 1) / 4.5), push: clamp(1 - (20 * Math.log10(ctx.p.n) - mt.push) / 10), stage: clamp(mt.stage / 10), ease: ease(k, ctx) }, w = weights(ctx);
+  const v = { ...u, stage: .3 + .7 * u.stage }; // un palco non protetto è normale, non un errore
+  return { u, total: 100 * Math.exp(Object.keys(w).reduce((a, x) => a + w[x] * Math.log(Math.max(v[x], .04)), 0)) };
+}
+const TIE = 2; // punti entro cui due proposte si equivalgono: vince la più semplice da montare
+export function rank(list) {
+  const a = [...list].sort((x, y) => y.score - x.score); if (a.length < 2) return a;
+  const pool = a.some(k => !tightRows(k)) ? a.filter(k => !tightRows(k)) : a, top = pool[0].score;
+  const best = pool.filter(k => top - k.score <= TIE).sort((x, y) => y.u.ease - x.u.ease || y.score - x.score)[0];
+  return [best, ...a.filter(k => k !== best)];
 }
 
 const tryBuild = (t, pr, ctx) => { try { return { cfg: build(t, pr, ctx) }; } catch (e) { if (e instanceof No) return { why: e.message }; throw e; } };
@@ -250,7 +282,7 @@ const tryBuild = (t, pr, ctx) => { try { return { cfg: build(t, pr, ctx) }; } ca
 export function optimise(type, ctx) {
   const { p, m, c } = ctx; let best = null, why = null;
   const test = pr => { const r = tryBuild(type, pr, ctx); if (!r.cfg) { why = why || r.why; return; }
-    const metrics = evaluate(r.cfg, ctx), sc = score(metrics, ctx); if (!best || sc.total > best.score + 1e-9) best = { ...r.cfg, metrics, u: sc.u, score: sc.total }; };
+    const metrics = evaluate(r.cfg, ctx), sc = score(metrics, ctx, r.cfg); if (!best || sc.total > best.score + 1e-9) best = { ...r.cfg, metrics, u: sc.u, score: sc.total }; };
   const kind = type.replace(/^lr/, '').replace('Arc', '').toLowerCase();
   const rowsOpt = kind === 'ef' ? [2, 3, 4] : [['grad', 'rev'].includes(kind) ? 2 : 1];
   for (const rows of rowsOpt) {
@@ -269,14 +301,14 @@ export function optimise(type, ctx) {
 export function advise(p, model) {
   const ctx = context(p, model);
   const list = (p.place === 'lati' ? ['lr', 'lrGrad', 'lrRev', 'lrEf'] : Object.keys(TYPES)).map(t => optimise(t, ctx));
-  return { ctx, ok: list.filter(x => x.boxes).sort((a, b) => b.score - a.score), out: list.filter(x => !x.boxes) };
+  return { ctx, ok: rank(list.filter(x => x.boxes)), out: list.filter(x => !x.boxes) };
 }
 /** Ricalcola una configurazione con parametri scelti a mano. */
 export function rebuild(type, params, p, model) {
   const ctx = context(p, model), r = tryBuild(type, params, ctx); if (!r.cfg) return { why: r.why };
-  const metrics = evaluate(r.cfg, ctx), sc = score(metrics, ctx); return { ...r.cfg, metrics, u: sc.u, score: sc.total };
+  const metrics = evaluate(r.cfg, ctx), sc = score(metrics, ctx, r.cfg); return { ...r.cfg, metrics, u: sc.u, score: sc.total };
 }
 export const DEFAULTS = {
   name: '', model: 'dbs182', gw: 1.1, gh: 0.6, gd: 0.7, n: 6, place: 'davanti', stageW: 12, stageD: 8, depth: 2.5,
-  audW: 20, audD: 25, fc: 90, s: 1.5, g: 1.5, prio: ['uni', 'push', 'stage']
+  audW: 20, audD: 25, fc: 90, s: 1.5, g: 1.5
 };

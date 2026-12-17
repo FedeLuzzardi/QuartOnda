@@ -1,22 +1,42 @@
 // Testi tecnici ricavati dai numeri del motore. Nessun accesso all'interfaccia.
-import { twoRows, usesArc, ROW_MIN, TYPES } from './engine.js';
+import { twoRows, usesArc, ROW_MIN, TYPES, tightRows } from './engine.js';
 export const num = (v, n = 1) => (Math.abs(v) < 0.5 * 10 ** -n ? 0 : v).toFixed(n).replace('.', ',').replace('-', '−');
 export const sign = (v, n = 1) => (v > 0.5 * 10 ** -n ? '+' : '') + num(v, n);
 const kind = t => t.replace(/^lr/, '').replace(/Arc|Phys|El$/g, '').toLowerCase();
 
+const delays = k => new Set(k.groups.map(g => g.ms)).size;
+const join = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} e ${a.at(-1)}`;
+/** Differenze misurabili di a rispetto a b, divise in vantaggi e svantaggi. Sotto 0,4 dB non si dice nulla. */
+function diff(a, b, ctx) {
+  const up = [], down = [], put = (v, good, bad) => { if (Math.abs(v) >= .4) (v > 0 ? up : down).push(`${num(Math.abs(v))} dB ${v > 0 ? good : bad}`); };
+  put(b.metrics.spread - a.metrics.spread, 'più uniforme', 'meno uniforme'); put(a.metrics.push - b.metrics.push, 'in più in platea', 'in meno in platea'); if (!ctx.m.cardioid) put(a.metrics.stage - b.metrics.stage, 'in meno sul palco', 'in più sul palco'); return { up, down };
+}
+/** Una riga: cosa si guadagna e si perde rispetto al L/R, o alla linea quando il L/R non si può fare. */
+export function headline(k, list, ctx) {
+  const ref = [['lr', 'al L/R'], ['line', 'a una linea semplice']].map(([t, n]) => [list.find(x => x.type === t), n]).find(([x]) => x && x.type !== k.type); if (!ref || k.type === 'lr') return '';
+  const d = diff(k, ref[0], ctx), a = join(d.up), b = join(d.down); return !a && !b ? `Rende come ${ref[1].replace(/^al /, 'il ').replace(/^a /, '')}.` : `Rispetto ${ref[1]}: ${a && b ? `${a}, ma ${b}` : a || b}.`;
+}
 export function why(k, list, ctx) {
-  const p = ctx.p, out = [], lr = list.find(x => x.type === 'lr'), mt = k.metrics, first = p.prio[0];
-  const best = { uni: Math.min(...list.map(x => x.metrics.spread)), push: Math.max(...list.map(x => x.metrics.push)), stage: Math.max(...list.map(x => x.metrics.stage)) };
-  const isBest = { uni: mt.spread - best.uni < .06, push: best.push - mt.push < .06, stage: best.stage - mt.stage < .06 && !ctx.m.cardioid };
-  const say = { uni: `lungo la larghezza del pubblico il livello varia in media di ±${num(mt.spread)} dB`, push: `in platea dà ${sign(mt.push)} dB rispetto a un solo sub`, stage: mt.stage > .5 ? `a pari livello in platea il palco riceve ${num(mt.stage)} dB in meno rispetto a un solo sub` : 'sul palco non toglie nulla rispetto a un solo sub' };
-  const label = { uni: 'uniformità', push: 'spinta davanti', stage: 'silenzio sul palco' };
-  if (first === 'stage' && ctx.m.cardioid) out.push('La direttività verso il palco dipende dal preset del costruttore e qui non è simulata.');
-  else out.push(isBest[first] ? `È la migliore per ${label[first]}: ${say[first]}.` : `Per ${label[first]}, la tua prima priorità, ${say[first]}. La migliore arriva a ${first === 'uni' ? '±' + num(best.uni) : sign(best[first])} dB.`);
-  if (k === list[0] && !isBest[first] && !(first === 'stage' && ctx.m.cardioid)) out.push('Sta al primo posto perché recupera sulle altre due priorità.');
-  const other = p.prio.slice(1).filter(x => isBest[x]); if (other.length) out.push(`È anche la prima per ${other.map(x => label[x]).join(' e ')}.`);
-  if (lr && k !== lr && first !== 'stage') { const d = lr.metrics.spread - mt.spread; if (Math.abs(d) > .3) out.push(d > 0 ? `Il classico L/R, con gli stessi sub, varia di ±${num(lr.metrics.spread)} dB.` : `È meno uniforme del L/R, che varia di ±${num(lr.metrics.spread)} dB.`); }
-  if (first !== 'stage' && !ctx.m.cardioid && mt.stage > 6) out.push(`In più, a pari livello in platea, toglie ${num(mt.stage)} dB dal palco.`);
+  const p = ctx.p, out = [], best = list[0];
+  if (k.type !== best.type) {
+    const d = diff(k, best, ctx), a = join(d.up), b = join(d.down); out.push(`Rispetto alla consigliata, ${best.name.toLowerCase().replace('l/r', 'L/R')}: ${a && b ? `${a}, ma ${b}` : a || b || 'resa quasi uguale'}.`);
+    if (delays(k) !== delays(best)) out.push(`Richiede ${delays(k) === 1 ? 'un solo delay' : `${delays(k)} delay diversi`} invece di ${delays(best)}.`); if (tightRows(k)) out.push(`Le file sono a ${num(k.g, 2)} m, meno di un metro.`); return out.join(' ');
+  }
+  if (p.n === 1) return 'Con un solo sub l\'unica scelta è la posizione: al centro copre il pubblico in modo simmetrico.';
+  out.push(list.length === 1 ? 'È l\'unica disposizione possibile con questi spazi.' : `È il compromesso migliore tra uniformità, spinta in platea, ${ctx.m.cardioid ? '' : 'silenzio sul palco '}e semplicità di montaggio.`.replace(', e ', ' e '));
+  if (p.audW / p.stageW > 1.9) out.push('Il pubblico è largo rispetto al palco, quindi l\'uniformità ha pesato di più.'); if (p.audD >= 35) out.push('Il pubblico è profondo, quindi ha pesato di più la spinta.'); if (p.n <= 3) out.push('Con pochi sub ha pesato di più la spinta.'); if (p.place === 'sotto' && !ctx.m.cardioid) out.push('Con i sub sotto il palco ha pesato di più il silenzio sul palco.');
+  const two = list[1]; if (two) { const d = diff(two, k, ctx), minus = [...d.down]; if (delays(two) > delays(k)) minus.push(`${delays(two)} delay invece di ${delays(k)}`); if (tightRows(two)) minus.push('file a meno di un metro'); else if (two.need > k.need + .2) minus.push(`${num(two.need - k.need, 2)} m di profondità in più`);
+    const a = join(d.up), b = join(minus); out.push(`La seconda scelta è ${two.name.toLowerCase().replace('l/r', 'L/R')}${a || b ? `: ${a && b ? `${a}, ma ${b}` : a || b}` : ', con una resa quasi uguale'}.`); }
   return out.join(' ');
+}
+/** Le alternative che vale la pena mostrare subito, con il motivo. */
+export function highlights(list, ctx) {
+  const out = [[list[0], 'Consigliata']], add = (k, t) => { if (k && !out.some(([x]) => x === k)) out.push([k, t]); }, rest = list.slice(1).filter(k => !tightRows(k)), by = f => [...rest].sort((a, b) => f(b) - f(a))[0], b = list[0]; if (!rest.length) return out;
+  const easy = by(k => k.u.ease * 1000 + k.score); if (easy.u.ease > b.u.ease + .01) add(easy, 'Più semplice da montare');
+  const uni = by(k => -k.metrics.spread); if (uni.metrics.spread < b.metrics.spread - .25) add(uni, 'Più uniforme');
+  const st = by(k => k.metrics.stage); if (!ctx.m.cardioid && st.metrics.stage > b.metrics.stage + .7) add(st, 'Palco più silenzioso');
+  const pu = by(k => k.metrics.push); if (pu.metrics.push > b.metrics.push + .7) add(pu, 'Più spinta in platea');
+  if (out.length < 3) add(list[1], 'Seconda scelta'); return out.slice(0, 4);
 }
 
 export function prosCons(k, ctx) {
@@ -64,7 +84,7 @@ export function where(k, g) {
   const same = k.groups.filter(x => x.row === g.row), i = same.indexOf(g); if (same.length < 2) return rows || 'Tutti i sub';
   const pos = i === 0 ? (g.ids.length === 1 ? 'al centro' : 'coppia centrale') : i === same.length - 1 ? 'alle estremità' : same.length === 3 ? 'intermedi' : `${i + 1}ª coppia dal centro`; return rows ? `${rows}, ${pos}` : pos[0].toUpperCase() + pos.slice(1);
 }
-export const rating = (key, v) => key === 'uni' ? (v <= 1.6 ? 'Ottima' : v <= 2.6 ? 'Buona' : v <= 3.6 ? 'Discreta' : 'Scarsa') : key === 'push' ? (v >= .8 ? 'Ottima' : v >= .65 ? 'Buona' : v >= .5 ? 'Discreta' : 'Scarsa') : (v >= 12 ? 'Ottimo' : v >= 7 ? 'Buono' : v >= 3 ? 'Discreto' : 'Scarso');
+export const rating = (key, v) => key === 'uni' ? (v <= 1.6 ? 'Ottima' : v <= 2.6 ? 'Buona' : v <= 3.6 ? 'Discreta' : 'Scarsa') : key === 'push' ? (v >= .76 ? 'Ottima' : v >= .58 ? 'Buona' : v >= .4 ? 'Discreta' : 'Scarsa') : (v >= 12 ? 'Ottimo' : v >= 7 ? 'Buono' : v >= 3 ? 'Discreto' : 'Scarso');
 
 export function textSheet(k, ctx) {
   const { p, m } = ctx, L = [`${p.name || 'Progetto sub'}, ${TYPES[k.type]}`, `${p.n} × ${m.brand} ${m.name}, taglio ${p.fc} Hz`], g = [];
